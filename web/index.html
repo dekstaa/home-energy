@@ -654,7 +654,7 @@ function heatingView(){
   if(!H.available){ $('htSub').textContent = H.error ? 'Heating analysis failed: '+H.error : 'Not enough complete days of gas and temperature data yet.'; return; }
   const gasP = ((D.tariffs||{}).gas||{}).unit_p;
   const hw = H.hot_water_kwh_day, press = (H.pressure||[]).slice(-1)[0];
-  $('htSub').textContent = `${H.daily.length} complete days of gas. Hot water is the typical gas use on days above 16°C. Heat loss assumes ${Math.round(H.efficiency*100)}% boiler efficiency. Wood-burner days are left out of the fits (${H.wood_days} logged).`;
+  $('htSub').textContent = `${H.daily.length} complete days of gas. Hot water is the typical gas use on days above 16°C. Heat loss assumes ${Math.round(H.efficiency*100)}% boiler efficiency.`+(H.wood_days?` Wood-burner days are left out of the fits (${H.wood_days} logged).`:'');
   const card = (l,v,d='') => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="delta">${d}</div></div>`;
   $('htKpis').innerHTML =
     card('Hot water (combi)', fmt(hw,1)+' kWh/day', gasP? `≈ £${fmt(hw*gasP*30.4/100,0)}/month at ${fmt(gasP,2)}p/kWh`:'' ) +
@@ -675,7 +675,7 @@ function heatingView(){
   o.plugins.tooltip.callbacks={label:c=>{const p=c.raw; return p.day? `${p.day}: ${fmt(p.y,0)} kWh at ${fmt(p.x,1)}°C${p.wood?' (wood burner)':''}` : `${c.dataset.label}: ${fmt(p.y,0)} kWh`;}};
   draw('cHtSig',{type:'scatter',data:{datasets:ds},options:o});
   $('htLegend').innerHTML = Object.keys(groups).map(k=>{const v=k==='n'?null:Number(k);return `<span><i class="sw" style="background:${setCol(v)}"></i>${setName(v)}</span>`}).join('')+
-    `<span><i class="sw line"></i>House demand</span><span><i class="sw" style="border:1.5px solid var(--muted);background:transparent"></i>Wood burner day</span>`;
+    `<span><i class="sw line"></i>House demand</span>`+(H.wood_days?`<span><i class="sw" style="border:1.5px solid var(--muted);background:transparent"></i>Wood burner day</span>`:'');
   $('htSigNote').textContent = 'Dots on the dashed line: the radiators kept up. Dots flattening below it on cold days: the boiler was running but the radiators could not put out enough heat at that temperature (solid line = that setting\'s ceiling).';
   // settings table
   const rows=(H.settings||[]).filter(x=>x.days);
