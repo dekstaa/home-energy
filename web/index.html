@@ -162,8 +162,9 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="compare"><i>02</i>Compare</button>
       <button data-view="weather"><i>03</i>Weather</button>
       <button data-view="months"><i>04</i>Months</button>
-      <button data-view="heating"><i>05</i>Heating</button>
-      <button data-view="data"><i>06</i>Data</button>
+      <button data-view="costs"><i>05</i>Costs</button>
+      <button data-view="heating"><i>06</i>Heating</button>
+      <button data-view="data"><i>07</i>Data</button>
     </nav>
     <div class="side-foot">
       <div class="fresh" id="fresh"></div>
@@ -264,6 +265,32 @@ input[type=checkbox]{accent-color:var(--accent)}
       <p class="sub" id="note" style="margin:10px 0 0"></p>
     </section>
 
+    <!-- COSTS -->
+    <section class="view" data-view="costs">
+      <div class="kpis" id="cuKpis"></div>
+      <div class="row r-1-1">
+        <div class="card"><div class="cardhead"><h2>Unit rate</h2><div class="sub">p/kWh inc. VAT</div></div>
+          <div class="legend"><span><i class="sw" style="background:var(--elec)"></i>Electricity</span><span><i class="sw" style="background:var(--gas)"></i>Gas</span></div>
+          <div class="chart"><canvas id="cCuUnit" role="img" aria-label="Unit rates over time"></canvas></div></div>
+        <div class="card"><div class="cardhead"><h2>Standing charge</h2><div class="sub">p/day inc. VAT</div></div>
+          <div class="legend"><span><i class="sw" style="background:var(--elec)"></i>Electricity</span><span><i class="sw" style="background:var(--gas)"></i>Gas</span></div>
+          <div class="chart"><canvas id="cCuStand" role="img" aria-label="Standing charges over time"></canvas></div></div>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2>What you actually paid per kWh</h2><div class="seg" data-set="cuFuel"><button data-v="electricity">Electricity</button><button data-v="gas">Gas</button></div></div>
+        <div class="legend"><span><i class="sw" id="cuSw1"></i>Energy (unit rate)</span><span><i class="sw" id="cuSw2"></i>Standing charge share</span><span><i class="sw line"></i>Unit rate alone</span></div>
+        <div class="chart"><canvas id="cCuAllin" role="img" aria-label="All-in price per kWh by month"></canvas></div>
+        <p class="sub" style="margin:8px 0 0">All-in = (energy + standing charge) ÷ kWh used. In low-use months the fixed standing charge is spread over fewer kWh, so the all-in price jumps even when the tariff hasn't changed.</p>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Price vs usage</h2><div class="sub" id="cuRefNote"></div></div>
+        <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>Actual cost</span><span><i class="sw line"></i>Same usage at move-in prices</span></div>
+        <div class="chart"><canvas id="cCuPvU" role="img" aria-label="Actual monthly cost against cost at starting prices"></canvas></div>
+        <p class="sub" id="cuPvUNote" style="margin:8px 0 0"></p>
+      </div>
+      <div class="card"><div class="cardhead"><h2>Price changes</h2></div><div class="tablewrap" style="max-height:420px"><table id="cuTbl"></table></div></div>
+    </section>
+
     <!-- 05 HEATING -->
     <section class="view" data-view="heating">
       <p class="sub" id="htSub" style="margin:0 0 12px"></p>
@@ -341,10 +368,10 @@ const S = {
   ovFuel: localGet('ovFuel')||'both', ovUnit: localGet('ovUnit')||'kwh', ovRange: localGet('ovRange')||'24',
   cmpFuel: localGet('cmpFuel')||'electricity', cmpWindow: localGet('cmpWindow')||'3',
   wxView: localGet('wxView')||'sig', wxFuel: localGet('wxFuel')||'gas',
-  tblFuel: localGet('tblFuel')||'both', billFuel: localGet('billFuel')||'electricity',
+  tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
-const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', heating:'Heating signature', data:'Data'};
+const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', data:'Data'};
 
 // ---------- helpers
 function baseOpts(unit, money){
@@ -650,6 +677,61 @@ function months(){
     (reliable('gas')?'"vs weather" compares actual use with what the temperature predicts.':'');
 }
 
+// ---------- costs
+function rateAt(spans, day){ if(!spans) return null; let p=null; for(const s of spans){ if(s.from<=day && (!s.to || day<s.to)) p=s.p; } return p; }
+function costsView(){
+  const T=D.tariffs||{}, C=D.costs||{}, F=['electricity','gas'];
+  const first = F.map(f=>(C[f]||[])[0]&&C[f][0].month).filter(Boolean).sort()[0];
+  if(!first){ $('cuKpis').innerHTML='<div class="sub">No cost data yet.</div>'; return; }
+  const today=new Date().toISOString().slice(0,10), start=first+'-01';
+  const yrAgo=new Date(Date.now()-365*864e5).toISOString().slice(0,10);
+  const card=(l,v,d='')=>`<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="delta">${d}</div></div>`;
+  const chg=(now,was,lbl)=> now!=null&&was ? `${deltaHtml(pct(now,was))} <span class="sub">vs ${lbl}</span>` : '';
+  const ref = d => d<start ? start : d;
+  $('cuKpis').innerHTML = F.map(f=>{ const t=T[f]||{}, nm=FUEL[f].name;
+    return card(`${nm} unit rate`, t.unit_p!=null? fmt(t.unit_p,2)+'p':'–', chg(t.unit_p, rateAt(t.unit_spans, ref(yrAgo)), yrAgo<start?'move-in':'12 months ago')) +
+           card(`${nm} standing`, t.standing_p!=null? fmt(t.standing_p,2)+'p/day':'–', chg(t.standing_p, rateAt(t.standing_spans, ref(yrAgo)), yrAgo<start?'move-in':'12 months ago')); }).join('');
+  // daily step series
+  const days=[]; for(let d=new Date(start); d<=new Date(today); d=new Date(d.getTime()+864e5)) days.push(d.toISOString().slice(0,10));
+  const longRange=days.length>400;
+  const tick=function(v){const l=this.getLabelForValue(v);return l&&l.endsWith('-01')&&(!longRange||['01','04','07','10'].includes(l.slice(5,7)))?new Date(l).toLocaleDateString('en-GB',{month:'short',year:'2-digit'}):''};
+  const stepChart=(id,key,unit)=>{ const o=baseOpts(unit); o.scales.y.beginAtZero=false; o.scales.x.ticks.callback=tick; o.scales.x.ticks.autoSkip=false;
+    o.plugins.tooltip.callbacks.label=c=>`${c.dataset.label}: ${fmt(c.parsed.y,2)}${unit}`;
+    draw(id,{type:'line',data:{labels:days,datasets:F.map(f=>{ const sp=(T[f]||{})[key];
+      const data = sp ? days.map(d=>rateAt(sp,d)) : days.map(d=>{const m=(C[f]||[]).find(r=>r.month===d.slice(0,7));return m?(key==='unit_spans'?m.unit_p:m.standing_p_day):null;});
+      return {label:FUEL[f].name,data,borderColor:css(FUEL[f].col),backgroundColor:css(FUEL[f].col),borderWidth:2,pointRadius:0,stepped:true}; })},options:o}); };
+  stepChart('cCuUnit','unit_spans','p'); stepChart('cCuStand','standing_spans','p/day');
+  // all-in per kWh
+  const f=S.cuFuel, rows=C[f]||[];
+  $('cuSw1').style.background=`var(${FUEL[f].col})`; $('cuSw2').style.background=`var(${FUEL[f].soft})`;
+  const ao=baseOpts('p/kWh'); ao.scales.x.stacked=true; ao.scales.y.stacked=true;
+  ao.plugins.tooltip.callbacks.label=c=>`${c.dataset.label}: ${fmt(c.parsed.y,2)}p/kWh`;
+  ao.plugins.tooltip.callbacks.footer=c=>{const r=rows[c[0].dataIndex];return `All-in ${fmt(r.all_in_p,2)}p · ${fmt(r.kwh,0)} kWh · ${r.days} days`;};
+  draw('cCuAllin',{type:'bar',data:{labels:rows.map(r=>monthLabel(r.month)),datasets:[
+    {type:'line',label:'Unit rate',data:rows.map(r=>r.unit_p),borderColor:css('--white'),borderDash:[4,3],borderWidth:1.5,pointRadius:0,stack:'l'},
+    {label:'Energy',data:rows.map(r=>r.unit_p),backgroundColor:css(FUEL[f].col),stack:'a'},
+    {label:'Standing share',data:rows.map(r=>r.kwh?r.standing_p/r.kwh:null),backgroundColor:css(FUEL[f].soft),stack:'a'}]},options:ao});
+  // price vs usage, against move-in prices
+  const months=[...new Set(F.flatMap(x=>(C[x]||[]).map(r=>r.month)))].sort();
+  const refU={}, refS={}; F.forEach(x=>{ refU[x]=rateAt((T[x]||{}).unit_spans,start)??((C[x]||[])[0]||{}).unit_p; refS[x]=rateAt((T[x]||{}).standing_spans,start)??((C[x]||[])[0]||{}).standing_p_day; });
+  const actual=months.map(m=>F.reduce((s,x)=>{const r=(C[x]||[]).find(q=>q.month===m);return s+(r?(r.energy_p+r.standing_p)/100:0)},0));
+  const atRef=months.map(m=>F.reduce((s,x)=>{const r=(C[x]||[]).find(q=>q.month===m);return s+(r?(r.kwh*(refU[x]||0)+r.days*(refS[x]||0))/100:0)},0));
+  const po=baseOpts('£',true);
+  draw('cCuPvU',{type:'bar',data:{labels:months.map(monthLabel),datasets:[
+    {type:'line',label:'At move-in prices',data:atRef,borderColor:css('--white'),borderDash:[5,4],borderWidth:1.5,pointRadius:2},
+    {label:'Actual',data:actual,backgroundColor:css('--accent'),maxBarThickness:26}]},options:po});
+  const diff=actual.reduce((a,b)=>a+b,0)-atRef.reduce((a,b)=>a+b,0);
+  $('cuRefNote').textContent=`move-in prices: electricity ${fmt(refU.electricity,2)}p + ${fmt(refS.electricity,2)}p/day, gas ${fmt(refU.gas,2)}p + ${fmt(refS.gas,2)}p/day`;
+  $('cuPvUNote').textContent=`Same kWh, priced two ways. The gap between bar and line is the price effect alone: since ${monthLabel(months[0])}, price changes have ${diff>=0?'cost you':'saved you'} about £${fmt(Math.abs(diff),0)} in total. Month-to-month swings in the line are your usage.`;
+  // change table
+  const ch=[]; F.forEach(x=>[['unit_spans','Unit rate','p/kWh'],['standing_spans','Standing','p/day']].forEach(([k,lbl,u])=>{ const sp=(T[x]||{})[k]||[];
+    sp.forEach((s,i)=>{ if(i===0) return; const prev=sp[i-1].p; ch.push({date:s.from,fuel:FUEL[x].name,what:lbl,u,prev,now:s.p}); }); }));
+  ch.sort((a,b)=>b.date.localeCompare(a.date));
+  $('cuTbl').innerHTML = `<thead><tr><th>Date</th><th style="text-align:left">Fuel</th><th style="text-align:left">Charge</th><th>Was</th><th>Now</th><th>Change</th></tr></thead><tbody>`+
+    (ch.length? ch.map(c=>`<tr><td>${c.date}</td><td style="text-align:left">${c.fuel}</td><td style="text-align:left">${c.what}</td><td>${fmt(c.prev,2)}${c.u==='p/day'?'p/day':'p'}</td><td>${fmt(c.now,2)}${c.u==='p/day'?'p/day':'p'}</td><td>${deltaHtml(pct(c.now,c.prev))}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="sub" style="text-align:left">No price changes since you moved in, or your tariff changes every half hour.</td></tr>')+'</tbody>';
+}
+
 // ---------- 05 heating
 const SET_COL = {52:'#5eead4', 56:'#c084fc', 60:'#fb7185'};
 const setCol = v => v==null ? '#8b8794' : (SET_COL[v] || '#a3e635');
@@ -721,7 +803,7 @@ function heatingView(){
   // timeline
   const tl = H.daily.slice(-500), logs=(H.log||[]);
   const to=baseOpts('kWh'); to.scales.y2={position:'right',grid:{display:false},ticks:{color:css('--muted'),callback:v=>v+'°C'},min:-5,max:65};
-  to.scales.x.ticks.callback=function(v){const l=this.getLabelForValue(v);return l&&l.endsWith('-01')?new Date(l).toLocaleDateString('en-GB',{month:'short',year:'2-digit'}):''}; to.scales.x.ticks.autoSkip=false;
+  to.scales.x.ticks.callback=function(v){const l=this.getLabelForValue(v);return l&&l.endsWith('-01')&&(tl.length<=400||['01','04','07','10'].includes(l.slice(5,7)))?new Date(l).toLocaleDateString('en-GB',{month:'short',year:'2-digit'}):''}; to.scales.x.ticks.autoSkip=false;
   const evDay = {}; logs.forEach(e=>{ (evDay[e.date]=evDay[e.date]||[]).push(e); });
   to.plugins.tooltip.callbacks={label:c=> c.dataset.yAxisID==='y2' ? `${c.dataset.label}: ${fmt(c.parsed.y,1)}°C` : `${c.dataset.label}: ${fmt(c.parsed.y,0)} kWh`,
     afterBody:c=>{const e=evDay[tl[c[0].dataIndex].day];return e? e.map(x=>`${x.event}: ${x.value}${x.note?' ('+x.note+')':''}`):''}};
@@ -797,7 +879,7 @@ function downloadCsv(){
 function render(view){
   if(!D) return;
   try{
-    ({overview, compare, weather, months, heating:heatingView, data:dataView})[view]();
+    ({overview, compare, weather, months, costs:costsView, heating:heatingView, data:dataView})[view]();
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
