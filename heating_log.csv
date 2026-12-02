@@ -13,3 +13,6 @@ date,event,value,note
 2026-02-05,observation,"out 1-3C, target 20, radiator 60",
 2026-05-02,pressure,1.1->1.6,top up
 2026-06-01,radiator_temp,52,back to 52 - exact date unknown; any summer date gives the same result
+2026-06-27,irrigation,daily 90 min,start date read from the water meter (first day of steady high use)
+2026-10-05,irrigation,every 48h (possibly),date read from the water meter - confirm on the timer
+2026-10-15,occupancy,partner around most days,approximate - "about 1.5-2 months ago"

@@ -174,6 +174,14 @@ def prorate_to_months(rows):
     return out
 
 
+def _water():
+    try:
+        import water
+        return water.summary()
+    except Exception as e:   # wrong key or bad file: dashboard still builds
+        return {"available": False, "error": type(e).__name__}
+
+
 def build_summary(con, cfg, meta):
     reduction = cfg.getfloat("targets", "reduction_pct", fallback=10.0) / 100.0
     baseline_year = cfg.getint("targets", "baseline_year", fallback=2025)
@@ -295,4 +303,5 @@ def build_summary(con, cfg, meta):
         "weather": wx,
         "heating": heat,
         "costs": costs,
+        "water": _water(),
     }
