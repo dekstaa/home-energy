@@ -392,6 +392,7 @@ input[type=checkbox]{accent-color:var(--accent)}
           <div style="display:flex;gap:16px;flex-wrap:wrap" id="lgApplies">
             <label class="chk"><input type="checkbox" value="electricity"> Electricity</label><label class="chk"><input type="checkbox" value="gas"> Gas</label>
             <label class="chk"><input type="checkbox" value="heating"> Heating</label><label class="chk"><input type="checkbox" value="water"> Water</label></div></div>
+        <p class="sub" style="margin:0 0 10px">Any event type works as a marker. These ones also change the analysis: <b>radiator_temp</b> (value °C) · <b>hive_target</b> (value °C, caps the Hive schedule, e.g. 20) · <b>insulation</b> / <b>draughtproofing</b> / <b>glazing</b> (splits the heat-loss fit before/after) · <b>moved_in</b> (analysis starts) · <b>pressure</b> (e.g. 0.9->1.6) · <b>irrigation</b> · <b>wood_burner</b> (day left out of heating fits).</p>
         <div class="controls"><button class="cta" id="lgAdd">Add event</button><button id="lgCancel" hidden>Cancel edit</button><span class="err" id="lgErr"></span></div>
         <datalist id="lgTypes"></datalist>
       </div>
