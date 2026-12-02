@@ -19,7 +19,7 @@
 :root{
   --deep:#15121c; --accent:#ffb347; --white:#ffffff; --green:#4ade80; --yellow:#facc15; --red:#fb7185;
   --bg:var(--deep); --side:#100d16; --card:rgba(255,255,255,.04); --ink:#f4f1ea; --muted:rgba(244,241,234,.62); --line:rgba(255,255,255,.12); --prev:rgba(255,255,255,.28);
-  --elec:#ffb347; --elec-soft:rgba(255,179,71,.35); --gas:#7aa2ff; --gas-soft:rgba(122,162,255,.35);
+  --water:#38bdf8; --elec:#ffb347; --elec-soft:rgba(255,179,71,.35); --gas:#7aa2ff; --gas-soft:rgba(122,162,255,.35);
   --target:var(--white); --good:var(--green); --warn:var(--yellow); --bad:var(--red);
   --sans:Poppins,Helvetica,Arial,sans-serif; --mono:"DM Mono",Courier,monospace;
   color-scheme:dark;
@@ -140,6 +140,11 @@ input[type=checkbox]{accent-color:var(--accent)}
 .fref{font-family:var(--mono);font-size:11px;color:var(--muted);columns:2;column-gap:14px;margin-top:6px}
 .fref code{color:var(--ink);cursor:pointer}
 .err{color:var(--bad);font-size:12px}
+.insgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}
+.inhead{font-size:18px;font-weight:600;margin:0 0 4px}.inlist{margin:0;padding-left:18px;font-size:13px}.inlist li{margin:0 0 7px}
+.shift{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0;font-size:13px}
+.shift button{padding:4px 10px;font-size:11.5px;white-space:nowrap}
+@media (max-width:1000px){.insgrid{grid-template-columns:minmax(0,1fr)}}
 .tg{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;user-select:none}
 .tg input{position:absolute;opacity:0;width:0;height:0}
 .tgk{width:34px;height:20px;border-radius:999px;background:rgba(255,255,255,.18);position:relative;flex:none;transition:background .15s}
@@ -184,6 +189,7 @@ input[type=checkbox]{accent-color:var(--accent)}
     <div class="logo"><div class="wordmark">Home <span>Energy</span></div></div>
     <nav class="nav" id="nav" aria-label="Views">
       <button data-view="overview"><i>01</i>Overview</button>
+      <button data-view="insights"><i>★</i>Insights</button>
       <button data-view="compare"><i>02</i>Compare</button>
       <button data-view="weather"><i>03</i>Weather</button>
       <button data-view="months"><i>04</i>Months</button>
@@ -234,6 +240,16 @@ input[type=checkbox]{accent-color:var(--accent)}
           <ul class="findings" id="findings"></ul>
         </div>
       </div>
+    </section>
+
+    <!-- INSIGHTS -->
+    <section class="view" data-view="insights">
+      <div class="cardhead" style="margin-bottom:12px">
+        <div class="sub" id="inSub"></div>
+        <div class="seg" data-set="inPeriod"><button data-v="month">Last month</button><button data-v="30d">Last 30 days</button><button data-v="winter">This winter</button><button data-v="ytd">Year to date</button></div>
+      </div>
+      <div class="card" style="margin-bottom:14px"><div class="cardhead"><h2>Worth looking at</h2></div><ol class="findings" id="inTop"></ol></div>
+      <div id="inCards"></div>
     </section>
 
     <!-- 02 COMPARE -->
@@ -460,11 +476,11 @@ const S = {
   view: (location.hash.slice(1) || localGet('view') || 'overview'),
   ovFuel: localGet('ovFuel')||'both', ovUnit: localGet('ovUnit')||'kwh', ovRange: localGet('ovRange')||'24',
   cmpFuel: localGet('cmpFuel')||'electricity', cmpWindow: localGet('cmpWindow')||'3',
-  wxView: localGet('wxView')||'sig', wxFuel: localGet('wxFuel')||'gas',
+  inPeriod: localGet('inPeriod')||'month', wxView: localGet('wxView')||'sig', wxFuel: localGet('wxFuel')||'gas',
   normW: localGet('normW')==='1', normD: localGet('normD')==='1', tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
-const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', log:'Event log', data:'Data'};
+const TITLES = {overview:'Overview', insights:'Insights', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', log:'Event log', data:'Data'};
 
 // ---------- helpers
 function baseOpts(unit, money){
@@ -1155,6 +1171,7 @@ const EVT={
   insulation:['Insulation added (splits the heat-loss fit)','what & where, e.g. loft 250mm',false,['heating','gas']],
   draughtproofing:['Draught-proofing (splits the heat-loss fit)','what & where',false,['heating','gas']],
   glazing:['New windows/doors (splits the heat-loss fit)','what & where',false,['heating','gas']],
+  heating_season:['Heating switched on/off for the season','on / off',false,['heating','gas']],
   wood_burner:['Wood burner lit (day left out of heating fits)','e.g. evening',false,['heating']],
   irrigation:['Garden irrigation changed','e.g. daily 90 min, every 48h, off',false,['water']],
   occupancy:['Who is at home changed','e.g. partner most days',false,[]],
@@ -1240,6 +1257,120 @@ function evForView(v){ const mode=v.events||'auto'; if(mode==='none') return [];
   const exprs=v.type==='scatter'?[v.x||'',v.y||'']:(v.series||[]).map(s=>s.expr||'');
   const utils=new Set(); exprs.forEach(x=>(x.match(/[A-Za-z_][A-Za-z0-9_]*/g)||[]).forEach(k=>{const u=FIELD_UTIL(k); if(u){ utils.add(u); if(u==='heating') utils.add('gas'); if(u==='gas') utils.add('heating'); }}));
   return evAll().filter(e=>mode==='all'||!(e.applies_to||[]).length||(e.applies_to||[]).some(a=>utils.has(a))); }
+
+// ---------- insights: why did it change?
+const UT={electricity:{name:'Electricity',kwh:'elec_kwh',cost:'elec_cost',norm:'elec_kwh_dn',unit:'kWh',col:'--elec',min:1.0,tags:['electricity']},
+          gas:{name:'Gas',kwh:'gas_kwh',cost:'gas_cost',norm:'gas_kwh_wn',unit:'kWh',col:'--gas',min:5,tags:['gas','heating']},
+          water:{name:'Water',kwh:'water_l',cost:'water_cost',norm:'water_l',unit:'L',col:'--water',min:60,tags:['water']}};
+const addDays=(d,n)=>new Date(new Date(d+'T12:00:00Z').getTime()+n*864e5).toISOString().slice(0,10);
+const dspan=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5)+1;
+const fdate=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+function inRows(){ const F=(D.series||{}).fields||[]; MV_KEYS=Object.fromEntries(F.map(f=>[f.key,f]));
+  return ((D.series||{}).rows||[]).map(r=>{const o={day:r[0]};F.forEach((f,i)=>o[f.key]=r[i+1]);return o;}); }
+function inPeriods(last){
+  const p=S.inPeriod, y=+last.slice(0,4), m=+last.slice(5,7);
+  let b0,b1,name;
+  if(p==='30d'){ b1=last; b0=addDays(last,-29); name='the last 30 days'; }
+  else if(p==='winter'){ const hy=m>=7?y:y-1; b0=`${hy}-10-01`; if(b0>last) b0=`${hy-1}-10-01`; b1=last; name=`this winter (since ${fdate(b0)})`; }
+  else if(p==='ytd'){ b0=`${y}-01-01`; b1=last; name=`${y} so far`; }
+  else { const monthEnd=addDays(`${m===12?y+1:y}-${String(m===12?1:m+1).padStart(2,'0')}-01`,-1);
+    const ref=last===monthEnd?last:addDays(last.slice(0,8)+'01',-1); b1=ref; b0=ref.slice(0,8)+'01'; name=new Date(b0+'T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric'}); }
+  const ly=d=>(+d.slice(0,4)-1)+d.slice(4);
+  return {b0,b1,name,ly:[ly(b0),ly(b1)],prev:[addDays(b0,-dspan(b0,b1)),addDays(b0,-1)]};
+}
+function inSum(rows,a,b,u){ const r=rows.filter(x=>x.day>=a&&x.day<=b&&x[u.kwh]!=null);
+  const S_=k=>r.reduce((s,x)=>s+(x[k]||0),0), M=k=>{const v=r.map(x=>x[k]).filter(v=>v!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null;};
+  return {n:r.length,days:dspan(a,b),kwh:S_(u.kwh),cost:S_(u.cost),norm:S_(u.norm),hdd:S_('hdd'),dark:r.reduce((s,x)=>s+(x.daylight_h!=null?24-x.daylight_h:0),0),
+          tout:M('outdoor_t'),tin:M('indoor_t'),a,b}; }
+function inRate(f,key,a,b){ const sp=((D.tariffs||{})[f]||{})[key]; if(!sp) return null; let s=0,n=0; for(let d=a;d<=b;d=addDays(d,1)){ const v=rateAt(sp,d); if(v!=null){s+=v;n++;} } return n?s/n:null; }
+function inShifts(rows,u,f){
+  const k=u.norm, W=14, vals=rows.map(r=>r[k]), out=[];
+  for(let i=W;i<rows.length-W;i++){ const A=vals.slice(i-W,i).filter(v=>v!=null), B=vals.slice(i,i+W).filter(v=>v!=null);
+    if(A.length<10||B.length<10) continue; const ma=A.reduce((s,x)=>s+x,0)/A.length, mb=B.reduce((s,x)=>s+x,0)/B.length;
+    const diff=mb-ma, rel=ma>0?diff/ma:0; if(Math.abs(diff)<u.min||Math.abs(rel)<0.3) continue;
+    if(f==='gas'){ const h=(x0,x1)=>{const v=rows.slice(x0,x1).map(r=>r.hdd).filter(v=>v!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:0;};
+      const hA=h(i-W,i), hB=h(i,i+W); if(Math.abs(hB-hA)>Math.max(2.5,0.35*Math.max(hA,hB))||Math.max(hA,hB)<3) continue; }
+    out.push({i,day:rows[i].day,before:ma,after:mb,diff,rel,score:Math.abs(rel)*Math.sqrt(Math.abs(diff)/u.min)}); }
+  const picked=[]; out.sort((a,b)=>b.score-a.score).forEach(c=>{ if(picked.every(p=>Math.abs(p.i-c.i)>=21)) picked.push(c); });
+  const evs=evAll();
+  return picked.slice(0,4).sort((a,b)=>a.day.localeCompare(b.day)).map(c=>({...c,events:evs.filter(e=>Math.abs((new Date(e.date)-new Date(c.day))/864e5)<=10&&(!(e.applies_to||[]).length||(e.applies_to||[]).some(t=>u.tags.includes(t))))}));
+}
+function inLogAt(day,f){ show('log'); setTimeout(()=>{ lgEditing=null; lgForm(null); $('lgDate').value=day; $('lgApplies').querySelectorAll('input').forEach(c=>c.checked=UT[f].tags.includes(c.value)&&c.value!=='heating'); $('lgTypeSel').focus(); },50); }
+function insightsView(){
+  const rows=inRows(); if(!rows.length){ $('inCards').innerHTML='<div class="sub">No data yet.</div>'; return; }
+  const N=D.normalise||{}, sG=(N.gas_fit&&N.gas_fit.r2>0.2)?N.gas_fit.slope:0, sE=(N.elec_fit&&N.elec_fit.r2>0.1)?N.elec_fit.slope:0;
+  const top=[], cards=[]; const lastAll=rows[rows.length-1].day;
+  $('inSub').textContent='Compares with the same period last year where there is data, otherwise the period just before. Updates straight away when you add or fix events in the Log.';
+  for(const f of ['gas','electricity','water']){ const u=UT[f];
+    const fr=rows.filter(r=>r[u.kwh]!=null); if(fr.length<30) continue;
+    const last=fr[fr.length-1].day, P=inPeriods(last), B=inSum(rows,P.b0,P.b1,u);
+    if(B.n<Math.min(7,B.days)) continue;
+    let A=inSum(rows,P.ly[0],P.ly[1],u), base='the same period last year';
+    if(A.n<0.7*A.days){ A=inSum(rows,P.prev[0],P.prev[1],u); base='the period before'; }
+    const ok=A.n>=0.7*A.days, scale=ok?B.days/A.days:1;
+    const fmtU=(x,d=0)=>fmt(x,d)+' '+u.unit, money=x=>(x<0?'−£':'£')+fmt(Math.abs(x),0), sign=x=>(x>=0?'+':'−')+'£'+fmt(Math.abs(x),0);
+    const L=[]; let steps=[], actions=[];
+    let head=`<div class="inhead">${u.name}: ${money(B.cost)} · ${fmtU(B.kwh)} in ${P.name}</div>`;
+    if(ok){
+      const dc=B.cost-A.cost*scale, dk=B.kwh-A.kwh*scale, pc=A.cost?dc/(A.cost*scale)*100:0;
+      head+=`<div class="sub">${deltaHtml(pc)} cost and ${deltaHtml(A.kwh?dk/(A.kwh*scale)*100:0)} use vs ${base} (${money(A.cost*scale)}, ${fmtU(A.kwh*scale)}).</div>`;
+      // decomposition
+      let price=0, wx=0, wxk=0;
+      if(f!=='water'){ const uA=inRate(f,'unit_spans',A.a,A.b), uB=inRate(f,'unit_spans',B.a,B.b), sA=inRate(f,'standing_spans',A.a,A.b), sB=inRate(f,'standing_spans',B.a,B.b);
+        if(uA!=null&&uB!=null) price=B.kwh*(uB-uA)/100+(sA!=null&&sB!=null?B.days*(sB-sA)/100:0);
+        if(f==='gas'&&sG){ wxk=sG*(B.hdd-A.hdd*scale); wx=wxk*(uA||0)/100; }
+        if(f==='electricity'&&sE){ wxk=sE*(B.dark-A.dark*scale); wx=wxk*(uA||0)/100; }
+        if(uA!=null&&uB!=null&&Math.abs(uB/uA-1)>0.03) L.push(`Unit rate ${uB>uA?'rose':'fell'} from ${fmt(uA,2)}p to ${fmt(uB,2)}p/${u.unit} (${deltaHtml(pct(uB,uA))}).`);
+      } else { const pA=A.kwh?A.cost/A.kwh:0, pB=B.kwh?B.cost/B.kwh:0; price=B.kwh*(pB-pA); }
+      const other=dc-price-wx;
+      steps=[['Then',A.cost*scale,'base'],['Price',price,'d'],[f==='gas'?'Weather':f==='electricity'?'Daylight':'',wx,'d'],['Usage & other',other,'d'],['Now',B.cost,'base']].filter(s=>s[0]);
+      if(f==='gas'&&A.tout!=null&&B.tout!=null) L.push(`It was ${fmt(Math.abs(B.tout-A.tout),1)}°C ${B.tout<A.tout?'colder':'milder'} on average (${fmt(B.tout,1)}°C vs ${fmt(A.tout,1)}°C)${sG?`, worth about ${fmt(Math.abs(wxk),0)} kWh / ${money(Math.abs(wx))} ${wx>0?'more':'less'}`:''}.`);
+      if(f==='gas'){ const nk=B.norm-A.norm*scale; L.push(`Taking the weather out, gas use was ${deltaHtml(A.norm?nk/(A.norm*scale)*100:0)} (${nk>=0?'+':''}${fmt(nk,0)} kWh) — this is the part you control.`); }
+      if(f==='gas'&&A.tin!=null&&B.tin!=null&&Math.abs(B.tin-A.tin)>=0.3) L.push(`The house was kept ${fmt(Math.abs(B.tin-A.tin),1)}°C ${B.tin>A.tin?'warmer':'cooler'} (Hive ${fmt(B.tin,1)}°C vs ${fmt(A.tin,1)}°C): roughly ${fmt(Math.abs(B.tin-A.tin)*(N.gas_fit?N.gas_fit.slope:0)*B.days,0)} kWh.`);
+      if(f==='electricity'&&sE) L.push(`Longer/shorter nights explain about ${fmt(Math.abs(wxk),0)} kWh (${money(Math.abs(wx))}) of the change.`);
+      if(Math.abs(other)>=Math.max(3,0.1*Math.abs(A.cost*scale))) L.push(`<b>${sign(other)}</b> is not explained by prices${f!=='water'?' or '+(f==='gas'?'weather':'daylight'):''}: usage habits, settings, appliances or people at home.`);
+      if(price>Math.max(5,0.5*Math.abs(dc))&&dc>0) actions.push(`Most of the rise is price, not usage. Check the tariff (e.g. compare fixed vs Tracker on the Costs tab).`);
+      if(other>Math.max(5,0.15*A.cost*scale)) top.push({w:other,t:`${u.name}: ${sign(other)} more than ${base} that prices${f!=='water'?' and '+(f==='gas'?'weather':'daylight'):''} don't explain (${P.name}).`});
+      if(other<-Math.max(5,0.15*A.cost*scale)) top.push({w:-other*0.5,t:`${u.name}: ${sign(other)} saved vs ${base} beyond prices${f!=='water'?' and '+(f==='gas'?'weather':'daylight'):''}: whatever changed is working.`});
+    } else head+=`<div class="sub">Not enough data for ${base} yet to compare.</div>`;
+    // events inside the period
+    const evs=evAll().filter(e=>e.date>=addDays(P.b0,-14)&&e.date<=P.b1&&(!(e.applies_to||[]).length||(e.applies_to||[]).some(t=>u.tags.includes(t))));
+    if(evs.length) L.push(`Logged in or just before this period: ${evs.map(e=>`<b>${fdate(e.date)}</b> ${esc(EVT[e.event]?EVT[e.event][0]:e.event)}${e.value?' ('+esc(e.value)+')':''}`).join('; ')}.`);
+    // level shifts over the last year
+    const sh=inShifts(fr.filter(r=>r.day>=addDays(last,-400)),u,f);
+    const shHtml=sh.length?sh.map(c=>`<div class="shift"><div><b>${fdate(c.day)}</b>: ${c.diff>0?'up':'down'} ${fmt(Math.abs(c.rel)*100,0)}% (${fmt(c.before,c.before<10?1:0)} → ${fmt(c.after,c.after<10?1:0)} ${u.unit}/day${f==='gas'?', weather removed':f==='electricity'&&sE?', daylight removed':''})<br>
+        ${c.events.length?`<span class="down">Likely: ${c.events.map(e=>esc(EVT[e.event]?EVT[e.event][0]:e.event)+(e.value?' ('+esc(e.value)+')':'')+' on '+fdate(e.date)).join('; ')}</span>`:'<span class="up">Nothing logged near this date. What changed?</span>'}</div>
+        ${c.events.length?'':`<button onclick="inLogAt('${c.day}','${f}')">Log an event</button>`}</div>`).join(''):'<div class="sub">No sudden step changes in the last year.</div>';
+    sh.filter(c=>!c.events.length&&c.day>=addDays(last,-120)).forEach(c=>top.push({w:Math.abs(c.diff)*(f==='gas'?0.06:f==='electricity'?0.25:0.005)*30,t:`${u.name} stepped ${c.diff>0?'up':'down'} ${fmt(Math.abs(c.rel)*100,0)}% around <b>${fdate(c.day)}</b> with nothing logged. Log what changed so the analysis can account for it.`}));
+    // utility-specific actions
+    if(f==='electricity'){ const hh=((D.series||{}).hh||{}).elec||[], rec=hh.slice(-30);
+      if(rec.length>=7){ const mins=rec.map(a=>Math.min(...a.slice(1))).sort((a,b)=>a-b), w=mins[Math.floor(mins.length/2)]*2000, uP=((D.tariffs||{}).electricity||{}).unit_p||25, yr=w/1000*8760*uP/100;
+        actions.push(`Always-on load is about <b>${fmt(w,0)} W</b> (the lowest half-hour on a typical night), costing about <b>£${fmt(yr,0)}/year</b>. ${w>150?'That\'s on the high side: switch things off at the wall one by one overnight and watch the Data tab.':'That\'s reasonable.'}`);
+        if(w>200) top.push({w:yr*0.3,t:`Electricity always-on load ≈ ${fmt(w,0)} W (~£${fmt(yr,0)}/yr). Hunting standby devices is a quick win.`}); }
+      const pk=rows.filter(r=>r.day>=P.b0&&r.day<=P.b1&&r.elec_peak_kwh!=null), pkS=pk.reduce((s,r)=>s+r.elec_peak_kwh,0), allS=pk.reduce((s,r)=>s+(r.elec_kwh||0),0);
+      if(allS) L.push(`${fmt(pkS/allS*100,0)}% of electricity was used 16:00–19:00.`); }
+    if(f==='gas'){ const H=D.heating||{}; if(H.pressure&&H.pressure.length){ const pl=H.pressure[H.pressure.length-1]; if(pl.bar_per_month>0.05) actions.push(`Boiler loses ${fmt(pl.bar_per_month,2)} bar/month: get the pressure relief valve and expansion vessel checked at the next service.`); }
+      actions.push('Try 2°C lower on the boiler radiator setting for two weeks, log it, and compare here (lower return temperature = better condensing).');
+      if(ok&&B.tin!=null&&B.tin>20.5) actions.push(`Average indoor temperature is ${fmt(B.tin,1)}°C. Each 1°C lower saves roughly ${fmt((N.gas_fit?N.gas_fit.slope:0)*30,0)} kWh a month in winter.`); }
+    if(f==='water'){ const W=D.water||{}, fl=(W.flags||[]).filter(x=>x.to>=addDays(last,-3));
+      if(fl.length) { actions.push(`Steady high use is running right now (since ${fdate(fl[0].from)}). If it's irrigation, check the timer is still needed; if not, check toilets/cisterns for a leak.`); top.push({w:30,t:'Water: steady high use is happening now. Irrigation still on, or a leak?'}); }
+      const rec=fr.slice(-14).map(r=>r.water_l), lowest=Math.min(...rec); if(lowest>40) actions.push(`Water never dropped below ${fmt(lowest,0)} L on any day in the last fortnight. A day away with near-zero use is a good leak test.`); }
+    actions.push(`If a number looks wrong, check it against your ${f==='water'?'Yorkshire Water':'Octopus'} bill or app for the same dates.`);
+    cards.push(`<div class="card" style="margin-bottom:14px;border-top:3px solid var(${u.col})"><div class="insgrid"><div>${head}
+      <div class="label" style="margin:12px 0 6px">Why</div><ul class="inlist">${L.map(x=>`<li>${x}</li>`).join('')||'<li class="sub">Nothing stands out.</li>'}</ul>
+      <div class="label" style="margin:12px 0 6px">Do next</div><ul class="inlist">${actions.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+      <div>${steps.length?`<div class="label" style="margin-bottom:6px">What made up the change in cost</div><div class="chart" style="height:220px"><canvas id="inW_${f}"></canvas></div>`:''}
+      <div class="label" style="margin:12px 0 2px">When use stepped up or down (last year)</div>${shHtml}</div></div></div>`);
+    if(steps.length) setTimeout(()=>{ let run=0; const bars=steps.map(([lbl,v,kind])=>{ if(kind==='base'){ run=v; return [0,v]; } const r=[run,run+v]; run+=v; return r; });
+      const cols=steps.map(([lbl,v,kind])=>kind==='base'?css(u.col):v>0?css('--bad'):css('--good'));
+      const o=baseOpts('£',true); o.indexAxis='y'; o.scales={x:{grid:{color:css('--line')},ticks:{color:css('--muted'),callback:v=>'£'+fmt(v)}},y:{grid:{display:false},ticks:{color:css('--ink')}}};
+      o.plugins.tooltip.callbacks={label:c=>{const [lbl,v,kind]=steps[c.dataIndex];return kind==='base'?`${lbl}: £${fmt(v,0)}`:`${lbl}: ${sign(v)}`;}};
+      draw('inW_'+f,{type:'bar',data:{labels:steps.map(s=>s[0]),datasets:[{data:bars,backgroundColor:cols,borderSkipped:false,borderRadius:4}]},options:o}); },0);
+  }
+  $('inCards').innerHTML=cards.join('')||'<div class="sub">Not enough data yet.</div>';
+  top.sort((a,b)=>b.w-a.w);
+  $('inTop').innerHTML=top.slice(0,4).map(t=>`<li>${t.t}</li>`).join('')||'<li class="sub">Nothing unusual right now.</li>';
+}
 
 // ---------- water
 function waterView(){
@@ -1424,7 +1555,7 @@ function downloadCsv(){
 function render(view){
   if(!D) return;
   try{
-    ({overview, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, mine:mineView, log:logView, data:dataView})[view]();
+    ({overview, insights:insightsView, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, mine:mineView, log:logView, data:dataView})[view]();
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
