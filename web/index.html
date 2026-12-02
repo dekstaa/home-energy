@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
 <title>Home energy</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%230e1530%27/%3E%3Cpath d=%27M18 3 7 18h8l-2 11 12-16h-8z%27 fill=%27%2300e9fa%27/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%2315121c%27/%3E%3Cpath d=%27M18 3 7 18h8l-2 11 12-16h-8z%27 fill=%27%23ffb347%27/%3E%3C/svg%3E">
 <style>
 @font-face{font-family:Poppins;src:url(fonts/Poppins-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:Poppins;src:url(fonts/Poppins-Medium.woff2) format("woff2");font-weight:500;font-display:swap}
@@ -12,12 +15,12 @@
 @font-face{font-family:Poppins;src:url(fonts/Poppins-ExtraBoldItalic.woff2) format("woff2");font-weight:800;font-style:italic;font-display:swap}
 @font-face{font-family:"DM Mono";src:url(fonts/DMMono-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"DM Mono";src:url(fonts/DMMono-Medium.woff2) format("woff2");font-weight:500;font-display:swap}
-/* Same look as the NEC dashboard: deep-blue ground, electric-blue accent, square-cut shapes */
+/* Home palette: dark plum ground, amber electricity, periwinkle gas, rounded shapes */
 :root{
-  --nml-deep:#0e1530; --nml-electric:#00e9fa; --nml-white:#ffffff; --nml-green:#00f0a4; --nml-yellow:#ffec00; --nml-red:#ff245b;
-  --bg:var(--nml-deep); --side:#0a1026; --card:rgba(255,255,255,.035); --ink:var(--nml-white); --muted:rgba(255,255,255,.66); --line:rgba(255,255,255,.16); --prev:rgba(255,255,255,.32);
-  --elec:var(--nml-electric); --elec-soft:rgba(0,233,250,.35); --gas:var(--nml-yellow); --gas-soft:rgba(255,236,0,.35);
-  --target:var(--nml-white); --good:var(--nml-green); --warn:var(--nml-yellow); --bad:var(--nml-red);
+  --deep:#15121c; --accent:#ffb347; --white:#ffffff; --green:#4ade80; --yellow:#facc15; --red:#fb7185;
+  --bg:var(--deep); --side:#100d16; --card:rgba(255,255,255,.04); --ink:#f4f1ea; --muted:rgba(244,241,234,.62); --line:rgba(255,255,255,.12); --prev:rgba(255,255,255,.28);
+  --elec:#ffb347; --elec-soft:rgba(255,179,71,.35); --gas:#7aa2ff; --gas-soft:rgba(122,162,255,.35);
+  --target:var(--white); --good:var(--green); --warn:var(--yellow); --bad:var(--red);
   --sans:Poppins,Helvetica,Arial,sans-serif; --mono:"DM Mono",Courier,monospace;
   color-scheme:dark;
 }
@@ -28,14 +31,14 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.5 var(-
 /* sidebar */
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:22px 0 18px}
 .side .logo{padding:0 22px 22px;border-bottom:1px solid var(--line)}
-.side .logo .wordmark{font:italic 800 22px/1 var(--sans);text-transform:uppercase;letter-spacing:.01em}.side .logo .wordmark span{color:var(--nml-electric)}
+.side .logo .wordmark{font:600 21px/1 var(--sans);letter-spacing:-.01em}.side .logo .wordmark span{color:var(--accent)}
 .nav{display:flex;flex-direction:column;padding:14px 0;gap:2px}
 .nav button{all:unset;cursor:pointer;display:flex;gap:12px;align-items:baseline;padding:10px 22px;color:var(--muted);font:500 15px/1.2 var(--sans);border-left:3px solid transparent}
 .nav button i{font:400 11px var(--mono);font-style:normal;letter-spacing:.08em;color:var(--muted)}
 .nav button:hover{color:var(--ink)}
-.nav button.on{color:var(--ink);border-left-color:var(--nml-electric);background:rgba(0,233,250,.07)}
-.nav button.on i{color:var(--nml-electric)}
-.nav button:focus-visible{outline:2px solid var(--nml-electric);outline-offset:-2px}
+.nav button.on{color:var(--ink);border-left-color:var(--accent);background:rgba(255,179,71,.08)}
+.nav button.on i{color:var(--accent)}
+.nav button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .side-foot{margin-top:auto;padding:16px 22px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
 .fresh{display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 .fresh b{color:var(--ink);font-weight:500}
@@ -46,18 +49,18 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.5 var(-
 .viewhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px 20px;padding:20px 0 18px;margin-bottom:18px;border-bottom:1px solid var(--line)}
 .runhead{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
 .runhead b{color:var(--ink);font-weight:500}
-h1{margin:0;font:italic 800 38px/1.05 var(--sans);text-transform:uppercase}
-h1 span{color:var(--nml-electric)}
+h1{margin:0;font:600 34px/1.1 var(--sans);letter-spacing:-.01em}
+h1 span{color:var(--accent)}
 h2{margin:0;font:600 16px/1.3 var(--sans)}
 .view{display:none}.view.on{display:block}
 .sub{color:var(--muted);font-size:12.5px}
-.card{background:var(--card);border:1px solid var(--line);padding:18px 20px;min-width:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;min-width:0}
 .cardhead{display:flex;justify-content:space-between;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:12px}
 .row{display:grid;gap:14px;margin-bottom:14px}
 .r-2-1{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
 .r-1-1{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
-.kpi{border-top:3px solid var(--nml-electric)}
+.kpi{border-top:3px solid var(--accent)}
 .label{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .kpi .value{font-size:28px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
 .kpi .delta{font-size:12.5px;margin-top:2px}
@@ -68,12 +71,12 @@ h2{margin:0;font:600 16px/1.3 var(--sans)}
 .sw.line{height:0;border-top:2px dashed var(--target)}
 .empty{display:flex;align-items:center;justify-content:center;min-height:160px;height:100%;color:var(--muted);text-align:center;padding:20px;border:1px dashed var(--line)}
 .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.seg{display:inline-flex;border:1px solid var(--line)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
 .seg button{border:0;border-right:1px solid var(--line);padding:6px 12px;background:transparent}
 .seg button:last-child{border-right:0}
-.seg button.on{background:var(--nml-electric);color:var(--nml-deep);font-weight:600}
+.seg button.on{background:var(--accent);color:var(--deep);font-weight:600}
 .cmp{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
-.cmp .t{border:1px solid var(--line);padding:12px 14px;background:var(--card)}
+.cmp .t{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}
 .cmp .now{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
 .cmp .was{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .up{color:var(--bad);font-weight:600}.down{color:var(--good);font-weight:600}.flat{color:var(--muted);font-weight:600}
@@ -84,14 +87,14 @@ th:first-child,td:first-child{text-align:left}
 th{font-family:var(--mono);color:var(--muted);font-weight:400;font-size:11px;letter-spacing:.08em;text-transform:uppercase;position:sticky;top:0;background:var(--bg)}
 tbody tr:hover td{background:rgba(255,255,255,.03)}
 .tablewrap{overflow:auto;max-height:calc(100vh - 230px)}
-.rag{display:inline-block;min-width:58px;padding:1px 8px;font-size:11.5px;font-weight:600;text-align:center;color:var(--nml-deep)}
+.rag{display:inline-block;min-width:58px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;text-align:center;color:var(--deep)}
 .rag.g{background:var(--good)}.rag.a{background:var(--warn)}.rag.r{background:var(--bad)}.rag.n{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:400}
 .est{font-family:var(--mono);color:var(--muted);font-size:10.5px;text-transform:uppercase}
 /* year x month grid */
 .ygrid{width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed}
 .ygrid th{position:static;background:none;text-align:center;padding:2px;border:0}
 .ygrid th:first-child{text-align:left;width:48px}
-.ygrid td{height:52px;text-align:center;border:0;padding:2px;font-size:12px;font-weight:600;cursor:default}
+.ygrid td{border-radius:6px;height:52px;text-align:center;border:0;padding:2px;font-size:12px;font-weight:600;cursor:default}
 .ygrid td.none{background:rgba(255,255,255,.03);color:transparent}
 .ygrid td small{display:block;font:400 10px var(--mono);opacity:.85;overflow:hidden;text-overflow:clip;white-space:nowrap}
 .ygrid td{overflow:hidden}
@@ -102,21 +105,22 @@ tbody tr:hover td{background:rgba(255,255,255,.03)}
 .kv dt{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:2px}
 .kv dd{margin:0}
 .ok{color:var(--good)}.bad{color:var(--bad)}
-button{font:inherit;font-size:12.5px;padding:7px 14px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;border-radius:0}
+button{font:inherit;font-size:12.5px;padding:7px 14px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;border-radius:999px}
+.seg button{border-radius:0}
 button:hover{border-color:var(--ink)}
-button:focus-visible,input:focus-visible{outline:2px solid var(--nml-electric);outline-offset:2px}
-.cta{background:var(--nml-electric);color:var(--nml-deep);border:0;font-weight:600;padding:9px 22px 9px 16px;clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cta{background:var(--accent);color:var(--deep);border:0;font-weight:600;padding:9px 22px 9px 16px;border-radius:999px;text-align:center}
 .cta:hover{filter:brightness(1.08)}
 .cta:disabled{opacity:.6;cursor:default}
 a.cta{text-decoration:none;font-size:12.5px;display:inline-block}
 /* password lock */
 .lock{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
 .lock[hidden]{display:none}
-.lockbox{width:min(360px,100%);border:1px solid var(--line);background:var(--card);padding:26px 24px;display:flex;flex-direction:column;gap:14px}
+.lockbox{width:min(360px,100%);border:1px solid var(--line);border-radius:16px;background:var(--card);padding:26px 24px;display:flex;flex-direction:column;gap:14px}
 .lockbox h1{font-size:30px}
-.lockbox input[type=password]{font:inherit;font-size:15px;padding:10px 12px;background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:0}
+.lockbox input[type=password]{font:inherit;font-size:15px;padding:10px 14px;background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:10px}
 .lockbox .err{color:var(--bad);font-size:12.5px;min-height:18px}
-input[type=checkbox]{accent-color:var(--nml-electric)}
+input[type=checkbox]{accent-color:var(--accent)}
 .chk{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);cursor:pointer}
 
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp{grid-template-columns:repeat(3,minmax(0,1fr))}.r-2-1,.r-1-1{grid-template-columns:minmax(0,1fr)}}
@@ -126,7 +130,7 @@ input[type=checkbox]{accent-color:var(--nml-electric)}
   .side .logo{padding:0;border:0}.side .logo .wordmark{font-size:18px}
   .nav{flex-direction:row;padding:0;overflow-x:auto;order:3;width:100%;gap:0}
   .nav button{padding:8px 12px;border-left:0;border-bottom:3px solid transparent;white-space:nowrap}
-  .nav button.on{border-bottom-color:var(--nml-electric);background:none}
+  .nav button.on{border-bottom-color:var(--accent);background:none}
   .nav button i{display:none}
   .side-foot{margin:0 0 0 auto;padding:0;border:0;flex-direction:row;align-items:center}
   .side-foot .fresh{display:none}
@@ -141,7 +145,7 @@ input[type=checkbox]{accent-color:var(--nml-electric)}
 <body>
 <div class="lock" id="lock">
   <form class="lockbox" id="lockForm" autocomplete="on">
-    <div class="wordmark" style="font:italic 800 22px/1 var(--sans);text-transform:uppercase">Home <span style="color:var(--nml-electric)">Energy</span></div>
+    <div class="wordmark" style="font:600 22px/1 var(--sans)">Home <span style="color:var(--accent)">Energy</span></div>
     <div class="sub">The data on this page is encrypted. Enter your dashboard password.</div>
     <input type="text" name="username" value="home-energy" autocomplete="username" hidden>
     <input type="password" id="pw" autocomplete="current-password" placeholder="Password" required>
@@ -282,9 +286,8 @@ input[type=checkbox]{accent-color:var(--nml-electric)}
 </div>
 
 <script src="vendor/chart.umd.min.js"></script>
-<script>if(!window.Chart)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"><\/script>')</script>
 <script>
-if(window.Chart){Chart.defaults.font.family='"DM Mono", Courier, monospace';Chart.defaults.font.size=11;Chart.defaults.color='rgba(255,255,255,.66)';}
+if(window.Chart){Chart.defaults.font.family='"DM Mono", Courier, monospace';Chart.defaults.font.size=11;Chart.defaults.color='rgba(244,241,234,.62)';Chart.defaults.elements.bar.borderRadius=3;}
 const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt = (v, d=0) => v==null ? '–' : Number(v).toLocaleString('en-GB',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -511,7 +514,7 @@ function compare(){
 function yearGrid(f){
   const bm = byMonth(), years = [...new Set(D.monthly.map(r=>r.month.slice(0,4)))].sort();
   const vals = D.monthly.map(r=>r[f+'_kwh']).filter(v=>v>0), max = Math.max(...vals, 1);
-  const rgb = f==='electricity' ? '0,233,250' : '255,236,0';
+  const rgb = f==='electricity' ? '255,179,71' : '122,162,255';
   let h = `<table class="ygrid" aria-label="${FUEL[f].name} kWh by year and month"><thead><tr><th></th>${MONTHS.map(m=>`<th class="label">${m}</th>`).join('')}<th class="label" style="width:64px">Total</th></tr></thead><tbody>`;
   for(const y of years){
     h += `<tr><th class="label">${y}</th>`; let tot=0;
@@ -520,7 +523,7 @@ function yearGrid(f){
       if(!r || !(r[f+'_kwh']>0)){ h+='<td class="none">–</td>'; continue; }
       const v=r[f+'_kwh'], a=0.12+0.88*(v/max), pend=!done(r,f); tot+=v;
       const p = bm[prevYear(m)] && done(bm[prevYear(m)],f) && !pend ? pct(v,bm[prevYear(m)][f+'_kwh']) : null;
-      h+=`<td class="${pend?'pend':''}" style="background:rgba(${rgb},${a.toFixed(2)});color:${a>0.55?'var(--nml-deep)':'var(--ink)'}" title="${monthLabel(m)}: ${fmt(v)} kWh, ${gbp(r[f+'_cost'])}${p!=null?`, ${p>0?'+':''}${fmt(p,0)}% vs last year`:''}${pend?' (month in progress)':''}">${v>=1000?fmt(v/1000,1)+'k':fmt(v)}<small>${p==null?'':Math.abs(p)>=100?(p>0?'×'+fmt(v/bm[prevYear(m)][f+'_kwh'],(v/bm[prevYear(m)][f+'_kwh'])>=10?0:1):fmt(p,0)+'%'):(p>0?'+':'')+fmt(p,0)+'%'}</small></td>`;
+      h+=`<td class="${pend?'pend':''}" style="background:rgba(${rgb},${a.toFixed(2)});color:${a>0.55?'var(--deep)':'var(--ink)'}" title="${monthLabel(m)}: ${fmt(v)} kWh, ${gbp(r[f+'_cost'])}${p!=null?`, ${p>0?'+':''}${fmt(p,0)}% vs last year`:''}${pend?' (month in progress)':''}">${v>=1000?fmt(v/1000,1)+'k':fmt(v)}<small>${p==null?'':Math.abs(p)>=100?(p>0?'×'+fmt(v/bm[prevYear(m)][f+'_kwh'],(v/bm[prevYear(m)][f+'_kwh'])>=10?0:1):fmt(p,0)+'%'):(p>0?'+':'')+fmt(p,0)+'%'}</small></td>`;
     }
     h += `<td style="font-weight:600">${fmt(tot/1000,1)}k</td></tr>`;
   }
@@ -668,11 +671,20 @@ function render(view){
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
-const PW_KEY='homeEnergyPw';
+// "Remember on this device" stores a non-extractable AES key in IndexedDB, never the password.
+// The key works only for this site's data and cannot be read back out as text.
 const b64 = s => Uint8Array.from(atob(s), c=>c.charCodeAt(0));
-async function decrypt(blob, pw){
+const idb = () => new Promise((res,rej)=>{ const r=indexedDB.open('home-energy',1); r.onupgradeneeded=()=>r.result.createObjectStore('keys'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
+async function keyGet(){ try{ const db=await idb(); return await new Promise(r=>{ const q=db.transaction('keys').objectStore('keys').get('k'); q.onsuccess=()=>r(q.result||null); q.onerror=()=>r(null); }); }catch(e){ return null; } }
+async function keyPut(v){ try{ const db=await idb(); await new Promise(r=>{ const t=db.transaction('keys','readwrite'); t.objectStore('keys').put(v,'k'); t.oncomplete=r; t.onerror=r; }); }catch(e){} }
+async function keyDel(){ try{ const db=await idb(); await new Promise(r=>{ const t=db.transaction('keys','readwrite'); t.objectStore('keys').delete('k'); t.oncomplete=r; t.onerror=r; }); }catch(e){} }
+try{ localStorage.removeItem('homeEnergyPw'); }catch(e){}   // clear the old plain-password storage
+
+async function deriveKey(pw, blob){
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:b64(blob.salt), iterations:blob.iter, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt:b64(blob.salt), iterations:blob.iter, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+}
+async function decryptWith(key, blob){
   const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:b64(blob.iv)}, key, b64(blob.ct));
   return JSON.parse(new TextDecoder().decode(pt));
 }
@@ -681,36 +693,44 @@ async function fetchBlob(){
   if(!r.ok) throw new Error('no data yet');
   return r.json();
 }
-let PW = null, lastGenerated = null;
+let KEY = null, lastGenerated = null;
+function opened(d){ D=d; lastGenerated=d.generated; $('lock').hidden=true; freshness(D); show(S.view); }
 async function load(){
-  if(!PW) return;
+  if(!KEY) return;
   try{
-    const d = await decrypt(await fetchBlob(), PW);
-    if(d.generated===lastGenerated) return;
-    D = d; lastGenerated = d.generated;
-    freshness(D); render(S.view);
+    const d = await decryptWith(KEY.key, await fetchBlob());
+    if(d.generated!==lastGenerated){ D=d; lastGenerated=d.generated; freshness(D); render(S.view); }
   }catch(e){ console.warn('reload failed', e); }
 }
 async function unlock(pw, remember){
   $('lockErr').textContent=''; $('unlockBtn').disabled=true; $('unlockBtn').textContent='Unlocking…';
   try{
     const blob = await fetchBlob();
-    D = await decrypt(blob, pw);
-    PW = pw; lastGenerated = D.generated;
-    if(remember) localSet(PW_KEY, pw);
-    $('lock').hidden = true;
-    freshness(D); show(S.view);
+    const key = await deriveKey(pw, blob);
+    const d = await decryptWith(key, blob);
+    KEY = {key, salt:blob.salt, iter:blob.iter};
+    if(remember) await keyPut(KEY); else await keyDel();
+    $('pw').value='';
+    opened(d);
   }catch(e){
     $('lockErr').textContent = e.message==='no data yet' ? 'No data published yet. Run the workflow once on GitHub.' : 'Wrong password.';
-    localSet(PW_KEY,'');
   }finally{ $('unlockBtn').disabled=false; $('unlockBtn').textContent='Unlock'; }
 }
-function lockNow(){ localSet(PW_KEY,''); PW=null; D=null; $('pw').value=''; $('lock').hidden=false; $('pw').focus(); }
+async function lockNow(){ await keyDel(); KEY=null; D=null; $('pw').value=''; $('lock').hidden=false; $('pw').focus(); }
 $('lockForm').addEventListener('submit', e=>{ e.preventDefault(); unlock($('pw').value, $('remember').checked); });
 
 show(S.view);
-const saved = localGet(PW_KEY);
-if(saved) unlock(saved, true); else $('pw').focus();
+(async()=>{
+  const k = await keyGet();
+  if(k){
+    try{
+      const blob = await fetchBlob();
+      if(blob.salt===k.salt && blob.iter===k.iter){ const d=await decryptWith(k.key, blob); KEY=k; opened(d); return; }
+    }catch(e){}
+    await keyDel();   // password or settings changed: ask again
+  }
+  $('pw').focus();
+})();
 setInterval(load, 10*60*1000);
 </script>
 </body>
