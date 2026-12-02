@@ -190,9 +190,10 @@ def build_series(con, daily, heat, costs):
     """One row per day with everything, for the custom views."""
     rows = defaultdict(dict)
     for key, f in (("elec", "electricity"), ("gas", "gas")):
-        for r in daily.get(f, []):
-            rows[r["day"]][key + "_kwh"] = r["kwh"]
-            rows[r["day"]][key + "_cost"] = r["cost"]
+        st = {r["day"]: r["pence"] for r in con.execute("SELECT day, pence FROM standing WHERE fuel=?", (f,))}
+        for r in con.execute("SELECT local_day, SUM(kwh) kwh, SUM(pence) pence FROM consumption WHERE fuel=? GROUP BY local_day", (f,)):
+            rows[r["local_day"]][key + "_kwh"] = r["kwh"]
+            rows[r["local_day"]][key + "_cost"] = (r["pence"] + st.get(r["local_day"], 0)) / 100
     for r in con.execute("SELECT local_day, local_slot, kwh FROM consumption WHERE fuel='electricity'"):
         h = int(r["local_slot"][:2])
         if 16 <= h < 19:
@@ -217,10 +218,19 @@ def build_series(con, daily, heat, costs):
     for r in w.get("daily", []) if w.get("available") else []:
         rows[r["day"]]["water_l"] = r["l"]
         rows[r["day"]]["water_cost"] = r["total"]
+    # Half-hourly profile per day (48 slots, local time) for time-of-day views
+    hh = {}
+    for fuel, key in (("electricity", "elec"), ("gas", "gas")):
+        per = defaultdict(lambda: [0.0] * 48)
+        for r in con.execute("SELECT local_day, local_slot, kwh FROM consumption WHERE fuel=?", (fuel,)):
+            h, m = int(r["local_slot"][:2]), int(r["local_slot"][3:5])
+            per[r["local_day"]][h * 2 + m // 30] += r["kwh"]
+        hh[key] = [[d] + [round(x, 3) for x in per[d]] for d in sorted(per)]
     days = sorted(d for d in rows if any(k in rows[d] for k in ("elec_kwh", "gas_kwh", "water_l")))
     keys = [f[0] for f in SERIES_FIELDS]
     return {"fields": [{"key": k, "label": l, "unit": u, "agg": a} for k, l, u, a in SERIES_FIELDS],
-            "rows": [[d] + [None if rows[d].get(k) is None else round(rows[d][k], 3) for k in keys] for d in days]}
+            "rows": [[d] + [None if rows[d].get(k) is None else round(rows[d][k], 3) for k in keys] for d in days],
+            "hh": hh}
 
 
 def _water():
