@@ -174,6 +174,55 @@ def prorate_to_months(rows):
     return out
 
 
+SERIES_FIELDS = [
+    # key, label, unit, how to combine days (sum / mean / last)
+    ("elec_kwh", "Electricity", "kWh", "sum"), ("elec_cost", "Electricity cost", "£", "sum"),
+    ("gas_kwh", "Gas", "kWh", "sum"), ("gas_cost", "Gas cost", "£", "sum"),
+    ("heating_kwh", "Heating gas (hot water removed)", "kWh", "sum"),
+    ("outdoor_t", "Outdoor temp", "°C", "mean"), ("indoor_t", "Indoor temp (Hive)", "°C", "mean"),
+    ("at_target", "Time at Hive target", "%", "mean"), ("radiator_c", "Boiler radiator setting", "°C", "last"),
+    ("water_l", "Water", "L", "sum"), ("water_cost", "Water cost (inc. sewerage)", "£", "sum"),
+    ("elec_peak_kwh", "Electricity 16:00-19:00", "kWh", "sum"), ("elec_night_kwh", "Electricity 00:00-07:00", "kWh", "sum"),
+]
+
+
+def build_series(con, daily, heat, costs):
+    """One row per day with everything, for the custom views."""
+    rows = defaultdict(dict)
+    for key, f in (("elec", "electricity"), ("gas", "gas")):
+        for r in daily.get(f, []):
+            rows[r["day"]][key + "_kwh"] = r["kwh"]
+            rows[r["day"]][key + "_cost"] = r["cost"]
+    for r in con.execute("SELECT local_day, local_slot, kwh FROM consumption WHERE fuel='electricity'"):
+        h = int(r["local_slot"][:2])
+        if 16 <= h < 19:
+            rows[r["local_day"]]["elec_peak_kwh"] = rows[r["local_day"]].get("elec_peak_kwh", 0) + r["kwh"]
+        elif h < 7:
+            rows[r["local_day"]]["elec_night_kwh"] = rows[r["local_day"]].get("elec_night_kwh", 0) + r["kwh"]
+    for r in con.execute("SELECT day, tmean FROM weather WHERE tmean IS NOT NULL"):
+        if r["day"] in rows:
+            rows[r["day"]]["outdoor_t"] = r["tmean"]
+    hw = (heat or {}).get("hot_water_kwh_day")
+    for d in (heat or {}).get("daily", []):
+        row = rows[d["day"]]
+        if d.get("tin") is not None:
+            row["indoor_t"] = d["tin"]
+        if d.get("setting") is not None:
+            row["radiator_c"] = d["setting"]
+        if d.get("at_target") is not None:
+            row["at_target"] = round(d["at_target"] * 100, 1)
+        if hw is not None:
+            row["heating_kwh"] = max(0.0, d["kwh"] - hw)
+    w = _water()
+    for r in w.get("daily", []) if w.get("available") else []:
+        rows[r["day"]]["water_l"] = r["l"]
+        rows[r["day"]]["water_cost"] = r["total"]
+    days = sorted(d for d in rows if any(k in rows[d] for k in ("elec_kwh", "gas_kwh", "water_l")))
+    keys = [f[0] for f in SERIES_FIELDS]
+    return {"fields": [{"key": k, "label": l, "unit": u, "agg": a} for k, l, u, a in SERIES_FIELDS],
+            "rows": [[d] + [None if rows[d].get(k) is None else round(rows[d][k], 3) for k in keys] for d in days]}
+
+
 def _water():
     try:
         import water
@@ -282,7 +331,10 @@ def build_summary(con, cfg, meta):
     except Exception as e:   # never let the heating analysis break the dashboard
         heat = {"available": False, "error": str(e)}
 
+    series = build_series(con, daily, heat, costs)
+
     return {
+        "series": series,
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "account": meta.get("account", ""),
         "tariffs": meta.get("tariffs", {}),
