@@ -230,6 +230,23 @@ def build_series(con, daily, heat, costs, norm=None):
             row["elec_cost_dn"] = row["elec_cost"] + o["elec_cost_adj"]
         if "gas_kwh_wn" in o and "heating_kwh" in row and o.get("hdd") is not None:
             row["heating_kwh_wn"] = max(0.0, row["heating_kwh"] + (o["gas_kwh_wn"] - row.get("gas_kwh", o["gas_kwh_wn"])))
+    extra_fields = []
+    try:
+        import plugs
+        ps = plugs.summary()
+    except Exception:
+        ps = {"available": False}
+    if ps.get("available"):
+        for dv in ps["devices"]:
+            extra_fields.append((dv["key"], dv["name"] + " (plug)", "kWh", "sum"))
+            for d, v in dv["daily"].items():
+                if d in rows:
+                    rows[d][dv["key"]] = v
+        for d, row in rows.items():
+            metered = [row[dv["key"]] for dv in ps["devices"] if dv["key"] in row]
+            if metered and "elec_kwh" in row:
+                row["elec_other_kwh"] = max(0.0, row["elec_kwh"] - sum(metered))
+        extra_fields.append(("elec_other_kwh", "Electricity not on a smart plug", "kWh", "sum"))
     w = _water()
     for r in w.get("daily", []) if w.get("available") else []:
         rows[r["day"]]["water_l"] = r["l"]
@@ -243,8 +260,10 @@ def build_series(con, daily, heat, costs, norm=None):
             per[r["local_day"]][h * 2 + m // 30] += r["kwh"]
         hh[key] = [[d] + [round(x, 3) for x in per[d]] for d in sorted(per)]
     days = sorted(d for d in rows if any(k in rows[d] for k in ("elec_kwh", "gas_kwh", "water_l")))
-    keys = [f[0] for f in SERIES_FIELDS]
-    return {"fields": [{"key": k, "label": l, "unit": u, "agg": a} for k, l, u, a in SERIES_FIELDS],
+    fields = SERIES_FIELDS + extra_fields
+    keys = [f[0] for f in fields]
+    return {"plugs": {"devices": [{k: v for k, v in dv.items() if k != "daily"} for dv in ps.get("devices", [])]} if ps.get("available") else None,
+            "fields": [{"key": k, "label": l, "unit": u, "agg": a} for k, l, u, a in fields],
             "rows": [[d] + [None if rows[d].get(k) is None else round(rows[d][k], 3) for k in keys] for d in days],
             "hh": hh}
 
