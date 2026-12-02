@@ -123,6 +123,24 @@ a.cta{text-decoration:none;font-size:12.5px;display:inline-block}
 input[type=checkbox]{accent-color:var(--accent)}
 .chk{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);cursor:pointer}
 
+/* my views */
+.mvbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.mvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:14px}
+.mvgrid .card.wide{grid-column:1/-1}
+.mvtools{display:flex;gap:6px}.mvtools button{padding:4px 10px;font-size:11.5px}
+.mvstats{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px}
+.mvstats b{color:var(--ink);font-weight:500}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px}
+.ed .f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.ed label.l{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.ed input,.ed select{font:inherit;font-size:13px;padding:7px 10px;background:#1d1926;border:1px solid var(--line);color:var(--ink);border-radius:8px;min-width:0}
+.ed .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 74px 64px 34px 28px;gap:6px;align-items:center;margin-bottom:6px}
+.srow input[type=color]{padding:0;height:32px;width:34px;border-radius:6px}
+.fref{font-family:var(--mono);font-size:11px;color:var(--muted);columns:2;column-gap:14px;margin-top:6px}
+.fref code{color:var(--ink);cursor:pointer}
+.err{color:var(--bad);font-size:12px}
+@media (max-width:900px){.ed{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:1fr 1fr 70px 60px 34px 28px}}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp{grid-template-columns:repeat(3,minmax(0,1fr))}.r-2-1,.r-1-1{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:860px){
   .app{display:block}
@@ -165,7 +183,8 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="costs"><i>05</i>Costs</button>
       <button data-view="heating"><i>06</i>Heating</button>
       <button data-view="water"><i>07</i>Water</button>
-      <button data-view="data"><i>08</i>Data</button>
+      <button data-view="mine"><i>08</i>My views</button>
+      <button data-view="data"><i>09</i>Data</button>
     </nav>
     <div class="side-foot">
       <div class="fresh" id="fresh"></div>
@@ -344,6 +363,19 @@ input[type=checkbox]{accent-color:var(--accent)}
       <p class="sub" style="margin:12px 0 0">Costs are the volumetric charges shown in your Yorkshire Water account (water + sewerage); your bill's standing charges come on top. To add new months: export them from "Your usage" and send them to Claude.</p>
     </section>
 
+    <!-- MY VIEWS -->
+    <section class="view" data-view="mine">
+      <div class="mvbar">
+        <button class="cta" onclick="mvEdit(null)">+ New view</button>
+        <button onclick="mvExport()">Download views</button>
+        <label class="chk" style="border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer">Import views<input type="file" accept=".json" id="mvImport" hidden></label>
+        <button onclick="mvSaveRepo()" title="Copies your views and opens views.json on GitHub so they appear on every device">Save to repo (all devices)</button>
+        <span class="sub" id="mvMsg"></span>
+      </div>
+      <div class="card" id="mvEditor" hidden style="margin-bottom:14px"></div>
+      <div class="mvgrid" id="mvGrid"></div>
+    </section>
+
     <!-- 06 DATA -->
     <section class="view" data-view="data">
       <div class="row r-1-1">
@@ -390,7 +422,7 @@ const S = {
   tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
-const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', data:'Data'};
+const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', data:'Data'};
 
 // ---------- helpers
 function baseOpts(unit, money){
@@ -751,6 +783,211 @@ function costsView(){
       : '<tr><td colspan="6" class="sub" style="text-align:left">No price changes since you moved in, or your tariff changes every half hour.</td></tr>')+'</tbody>';
 }
 
+// ---------- my views: expression engine (no eval: the page's security policy blocks it)
+function mvParse(src){
+  const t=[]; const re=/\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/(),^]))/y; let m; re.lastIndex=0;
+  while(re.lastIndex<src.length){ const i=re.lastIndex; m=re.exec(src); if(!m||m.index!==i){ if(/^\s*$/.test(src.slice(i))) break; throw Error('Can\'t read "'+src.slice(i,i+8)+'"'); }
+    t.push(m[1]!==undefined?{n:+m[1]}:m[2]!==undefined?{id:m[2]}:{op:m[3]==='**'?'^':m[3]}); }
+  let k=0; const peek=()=>t[k], eat=o=>{ if(t[k]&&t[k].op===o){k++;return true;} return false; };
+  const FN={min:Math.min,max:Math.max,abs:Math.abs,round:(x,d=0)=>Math.round(x*10**d)/10**d,sqrt:Math.sqrt};
+  function prim(){ const x=t[k++]; if(!x) throw Error('Formula ends too early');
+    if(x.n!==undefined) return ()=>x.n;
+    if(x.op==='-'){ const f=prim(); return r=>{const v=f(r);return v==null?null:-v}; }
+    if(x.op==='('){ const f=expr(); if(!eat(')')) throw Error('Missing )'); return f; }
+    if(x.id){ if(eat('(')){ const fn=FN[x.id]; if(!fn) throw Error('Unknown function '+x.id); const args=[]; if(!eat(')')){ do args.push(expr()); while(eat(',')); if(!eat(')')) throw Error('Missing )'); }
+        return r=>{const v=args.map(a=>a(r)); return v.some(q=>q==null||!isFinite(q))?null:fn(...v)}; }
+      if(!(x.id in MV_KEYS)) throw Error('Unknown field "'+x.id+'"'); return r=>r[x.id]; }
+    throw Error('Unexpected '+(x.op||'')); }
+  function pow(){ let a=prim(); while(eat('^')){ const b=prim(), A=a; a=r=>{const p=A(r),q=b(r);return p==null||q==null?null:p**q}; } return a; }
+  function term(){ let a=pow(); for(;;){ const o=peek(); if(!o||(o.op!=='*'&&o.op!=='/')) return a; k++; const b=pow(), A=a, op=o.op;
+      a=r=>{const p=A(r),q=b(r); if(p==null||q==null) return null; if(op==='/') return q===0?null:p/q; return p*q;}; } }
+  function expr(){ let a=term(); for(;;){ const o=peek(); if(!o||(o.op!=='+'&&o.op!=='-')) return a; k++; const b=term(), A=a, op=o.op;
+      a=r=>{const p=A(r),q=b(r); return p==null||q==null?null:(op==='+'?p+q:p-q)}; } }
+  const f=expr(); if(k<t.length) throw Error('Unexpected "'+(t[k].op||t[k].id||t[k].n)+'"'); return f;
+}
+let MV_KEYS={};
+function mvFields(){ const F=(D.series||{}).fields||[]; MV_KEYS=Object.fromEntries(F.map(f=>[f.key,f])); return F; }
+// ---------- my views: data shaping
+const isoWeek=d=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-((x.getUTCDay()+6)%7));return x.toISOString().slice(0,10);};
+function mvRows(v){
+  const F=mvFields(), R=(D.series||{}).rows||[];
+  let rows=R.map(r=>{const o={day:r[0]};F.forEach((f,i)=>o[f.key]=r[i+1]);return o;});
+  const last=rows.length?rows[rows.length-1].day:'', back=n=>new Date(new Date(last)-n*864e5).toISOString().slice(0,10);
+  const rg=v.range||{preset:'12m'};
+  const from=rg.preset==='custom'?rg.from:rg.preset==='30d'?back(30):rg.preset==='3m'?back(91):rg.preset==='12m'?back(365):'';
+  const to=rg.preset==='custom'?rg.to:'';
+  const fl=v.filter||{};
+  rows=rows.filter(r=>{ if(from&&r.day<from) return false; if(to&&r.day>to) return false;
+    const wd=new Date(r.day+'T12:00:00Z').getUTCDay(), mo=+r.day.slice(5,7);
+    if(fl.days==='weekday'&&(wd===0||wd===6)) return false; if(fl.days==='weekend'&&!(wd===0||wd===6)) return false;
+    if(fl.season==='heating'&&!(mo>=10||mo<=4)) return false; if(fl.season==='summer'&&(mo>=10||mo<=4)) return false;
+    if(fl.below!=null&&fl.below!==''&&!(r.outdoor_t!=null&&r.outdoor_t<+fl.below)) return false;
+    if(fl.above!=null&&fl.above!==''&&!(r.outdoor_t!=null&&r.outdoor_t>=+fl.above)) return false;
+    return true; });
+  const agg=v.agg||'day'; if(agg==='day') return rows.map(r=>({...r,_k:r.day,_n:1}));
+  const B=new Map();
+  rows.forEach(r=>{const k=agg==='week'?isoWeek(r.day):r.day.slice(0,7); if(!B.has(k)) B.set(k,[]); B.get(k).push(r);});
+  return [...B.entries()].map(([k,rs])=>{ const o={_k:k,_n:rs.length,day:rs[0].day};
+    F.forEach(f=>{ const vals=rs.map(r=>r[f.key]).filter(x=>x!=null);
+      o[f.key]=!vals.length?null:f.agg==='sum'?vals.reduce((a,b)=>a+b,0):f.agg==='mean'?vals.reduce((a,b)=>a+b,0)/vals.length:vals[vals.length-1]; });
+    return o; });
+}
+const mvLabel=(k,agg)=>agg==='month'?monthLabel(k):agg==='week'?'w/c '+new Date(k).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit'}):new Date(k).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit'});
+const MV_PAL=['#ffb347','#7aa2ff','#5eead4','#fb7185','#c084fc','#a3e635','#38bdf8','#facc15'];
+function mvUnit(expr){ const f=MV_KEYS[expr.trim()]; return f?f.unit:''; }
+function linfit(pts){ const n=pts.length; if(n<3) return null; const mx=pts.reduce((s,p)=>s+p.x,0)/n, my=pts.reduce((s,p)=>s+p.y,0)/n;
+  let sxx=0,sxy=0,syy=0; pts.forEach(p=>{sxx+=(p.x-mx)**2;sxy+=(p.x-mx)*(p.y-my);syy+=(p.y-my)**2;}); if(!sxx||!syy) return null;
+  const a=sxy/sxx; return {a, b:my-a*mx, r:sxy/Math.sqrt(sxx*syy), n}; }
+// ---------- my views: rendering one view into a card
+function mvRender(v, host){
+  const rows=mvRows(v); const out={stats:''};
+  const cv=host.querySelector('canvas'), id=cv.id;
+  if(v.type==='scatter'){
+    const fx=mvParse(v.x||'outdoor_t'), fy=mvParse(v.y||'gas_kwh');
+    const grp=r=>{const c=v.colorBy; if(c==='month') return r._k.slice(0,7); if(c==='radiator') return r.radiator_c==null?'not logged':r.radiator_c+'°C';
+      if(c==='weekday') {const w=new Date(r.day+'T12:00:00Z').getUTCDay(); return (w===0||w===6)?'weekend':'weekday';}
+      if(c==='season'){const m=+r.day.slice(5,7);return (m>=10||m<=4)?'heating season':'summer';} if(c==='year') return r.day.slice(0,4); return 'all';};
+    const pts=rows.map(r=>({x:fx(r),y:fy(r),g:grp(r),k:r._k})).filter(p=>p.x!=null&&p.y!=null&&isFinite(p.x)&&isFinite(p.y));
+    const groups=[...new Set(pts.map(p=>p.g))]; const ds=groups.map((g,i)=>({label:g,data:pts.filter(p=>p.g===g),backgroundColor:MV_PAL[i%MV_PAL.length]+'cc',pointRadius:v.agg==='day'?3:5}));
+    const fit=linfit(pts);
+    if(fit&&v.fit!==false){ const xs=pts.map(p=>p.x), x0=Math.min(...xs), x1=Math.max(...xs); ds.unshift({type:'line',label:'Best fit',data:[{x:x0,y:fit.a*x0+fit.b},{x:x1,y:fit.a*x1+fit.b}],borderColor:css('--white'),borderDash:[5,4],borderWidth:1.5,pointRadius:0,parsing:false}); }
+    const o=baseOpts(''); o.interaction={mode:'nearest',intersect:true};
+    o.scales.x={type:'linear',grid:{color:css('--line')},ticks:{color:css('--muted')},title:{display:true,text:(v.xLabel||v.x)+(mvUnit(v.x)?' ('+mvUnit(v.x)+')':''),color:css('--muted')}};
+    o.scales.y.beginAtZero=false; o.scales.y.title={display:true,text:(v.yLabel||v.y)+(mvUnit(v.y)?' ('+mvUnit(v.y)+')':''),color:css('--muted')};
+    o.plugins.legend={display:groups.length>1,labels:{color:css('--muted'),filter:i=>i.text!=='Best fit'}};
+    o.plugins.tooltip.callbacks={label:c=>c.raw.k?`${mvLabel(c.raw.k,v.agg)}: ${fmt(c.raw.x,2)}, ${fmt(c.raw.y,2)}`:'Best fit'};
+    draw(id,{type:'scatter',data:{datasets:ds},options:o});
+    out.stats = `<span>points <b>${pts.length}</b></span>`+(fit?`<span>correlation r <b>${fmt(fit.r,2)}</b></span><span>R² <b>${fmt(fit.r*fit.r,2)}</b></span><span>slope <b>${fmt(fit.a,3)}</b></span><span>intercept <b>${fmt(fit.b,2)}</b></span>`:'');
+  } else {
+    const S=(v.series||[]).map((s,i)=>({...s,f:mvParse(s.expr),col:s.color||MV_PAL[i%MV_PAL.length]}));
+    const labels=rows.map(r=>mvLabel(r._k,v.agg));
+    if(v.type==='table'){
+      host.querySelector('.chart').style.display='none'; const tw=host.querySelector('.mvtable'); tw.style.display='';
+      tw.innerHTML=`<table><thead><tr><th>${v.agg==='day'?'Day':v.agg==='week'?'Week':'Month'}</th>${S.map(s=>`<th>${esc(s.label||s.expr)}</th>`).join('')}</tr></thead><tbody>`+
+        [...rows].reverse().map(r=>`<tr><td>${labels[rows.indexOf(r)]}</td>${S.map(s=>`<td>${fmt(s.f(r),2)}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
+    } else {
+      const o=baseOpts(''); const right=S.some(s=>s.axis==='y2');
+      if(right) o.scales.y2={position:'right',beginAtZero:!!v.zero,grid:{display:false},ticks:{color:css('--muted')}};
+      o.scales.y.beginAtZero=v.zero!==false;
+      if(v.stacked){ o.scales.x.stacked=true; o.scales.y.stacked=true; }
+      o.plugins.tooltip.callbacks.label=c=>`${c.dataset.label}: ${fmt(c.parsed.y,2)}${c.dataset._u?' '+c.dataset._u:''}`;
+      draw(id,{type:'bar',data:{labels,datasets:S.map(s=>({type:s.type==='line'?'line':'bar',label:s.label||s.expr,_u:mvUnit(s.expr),data:rows.map(r=>s.f(r)),
+        yAxisID:s.axis==='y2'?'y2':'y',borderColor:s.col,backgroundColor:s.type==='line'?s.col:s.col+'dd',borderWidth:s.type==='line'?2:0,pointRadius:s.type==='line'&&rows.length<60?2:0,tension:.2,spanGaps:true,
+        stack:v.stacked&&s.type!=='line'?'s':undefined,barPercentage:rows.length>60?1:.85,categoryPercentage:rows.length>60?1:.85}))},options:o});
+    }
+    out.stats=S.map(s=>{const vals=rows.map(r=>s.f(r)).filter(x=>x!=null&&isFinite(x)); if(!vals.length) return `<span>${esc(s.label||s.expr)}: no data</span>`;
+      const tot=vals.reduce((a,b)=>a+b,0), u=mvUnit(s.expr); const sumable=MV_KEYS[s.expr.trim()]?MV_KEYS[s.expr.trim()].agg==='sum':false;
+      const U=(x,d)=>u==='£'?'£'+fmt(x,d):fmt(x,d)+(u&&u!=='£'?' '+u:''); return `<span><i class="sw" style="background:${s.col}"></i>${esc(s.label||s.expr)}: ${sumable?`total <b>${U(tot,u==='£'?0:1)}</b> · `:''}avg <b>${U(tot/vals.length,2)}</b> · min <b>${U(Math.min(...vals),2)}</b> · max <b>${U(Math.max(...vals),2)}</b></span>`;}).join('');
+  }
+  host.querySelector('.mvstats').innerHTML=out.stats+`<span>${rows.length} ${v.agg==='day'?'days':v.agg==='week'?'weeks':'months'}</span>`;
+  host._rows=rows;
+}
+// ---------- my views: storage
+const MV_LS='homeEnergyViews';
+let MV=null, MV_REPO=[];
+function mvDefaults(){ return [
+  {id:'d1',name:'All utility costs by month',type:'time',agg:'month',range:{preset:'all'},stacked:true,series:[{expr:'elec_cost',label:'Electricity',type:'bar'},{expr:'gas_cost',label:'Gas',type:'bar'},{expr:'water_cost',label:'Water',type:'bar'},{expr:'elec_cost + gas_cost + water_cost',label:'Total',type:'line'}]},
+  {id:'d2',name:'Heating gas vs outdoor, weekly',type:'scatter',agg:'week',range:{preset:'all'},x:'outdoor_t',y:'heating_kwh / 7',xLabel:'Outdoor °C',yLabel:'Heating gas kWh/day',colorBy:'radiator',fit:true},
+  {id:'d3',name:'Gas per degree of indoor-outdoor difference',type:'time',agg:'week',range:{preset:'all'},filter:{season:'heating'},series:[{expr:'heating_kwh / 7 / (indoor_t - outdoor_t)',label:'kWh per °C per day',type:'line'},{expr:'radiator_c',label:'Radiator setting',type:'line',axis:'y2'}]},
+  {id:'d4',name:'Evening peak vs overnight electricity',type:'time',agg:'week',range:{preset:'12m'},series:[{expr:'elec_peak_kwh',label:'16:00-19:00',type:'bar'},{expr:'elec_night_kwh',label:'00:00-07:00',type:'bar'}]},
+];}
+function mvLoad(){ let local=null; try{ local=JSON.parse(localGet(MV_LS)||'null'); }catch(e){}
+  MV = Array.isArray(local) ? local : (MV_REPO.length ? JSON.parse(JSON.stringify(MV_REPO)) : mvDefaults()); }
+function mvStore(){ localSet(MV_LS, JSON.stringify(MV)); }
+async function mvLoadRepo(){ try{ const r=await fetch('views.json?'+Date.now(),{cache:'no-store'}); if(r.ok){ const j=await r.json(); if(Array.isArray(j)&&j.length) MV_REPO=j; } }catch(e){} }
+// ---------- my views: page
+function mineView(){
+  if(!MV){ mvLoadRepo().then(()=>{ mvLoad(); mineView(); }); return; }
+  const g=$('mvGrid'); g.innerHTML='';
+  if(!MV.length){ g.innerHTML='<div class="sub">No views yet. Press "+ New view".</div>'; return; }
+  MV.forEach((v,i)=>{ const c=document.createElement('div'); c.className='card'+(v.wide?' wide':'');
+    c.innerHTML=`<div class="cardhead"><h2>${esc(v.name||'Untitled')}</h2><div class="mvtools">
+      <button title="Move up" ${i?'':'disabled'} data-a="up">↑</button><button title="Move down" ${i<MV.length-1?'':'disabled'} data-a="down">↓</button>
+      <button data-a="edit">Edit</button><button data-a="dup">Duplicate</button><button data-a="csv">CSV</button><button data-a="del">✕</button></div></div>
+      <div class="chart${v.tall?' tall':''}"><canvas id="mv_${v.id}"></canvas></div><div class="mvtable tablewrap" style="display:none;max-height:420px"></div><div class="mvstats"></div>`;
+    g.appendChild(c);
+    c.querySelector('.mvtools').addEventListener('click',e=>{ const a=e.target.dataset.a; if(!a) return;
+      if(a==='edit') mvEdit(v.id);
+      if(a==='dup'){ const n=JSON.parse(JSON.stringify(v)); n.id=Date.now().toString(36); n.name=(v.name||'')+' (copy)'; MV.splice(i+1,0,n); mvStore(); mineView(); }
+      if(a==='del'){ if(c.dataset.confirm){ MV.splice(i,1); mvStore(); mineView(); } else { c.dataset.confirm=1; e.target.textContent='Delete?'; setTimeout(()=>{delete c.dataset.confirm; e.target.textContent='✕';},3000); } }
+      if(a==='up'||a==='down'){ const j=a==='up'?i-1:i+1; [MV[i],MV[j]]=[MV[j],MV[i]]; mvStore(); mineView(); }
+      if(a==='csv') mvCsv(v, c._rows||[]); });
+    try{ mvRender(v,c); }catch(err){ c.querySelector('.mvstats').innerHTML=`<span class="err">${esc(err.message)}</span>`; }
+  });
+}
+function mvCsv(v, rows){ const F=mvFields(); const keys=['_k',...F.map(f=>f.key)];
+  const extra=(v.series||[]).filter(s=>!MV_KEYS[s.expr.trim()]).map(s=>({h:s.label||s.expr,f:mvParse(s.expr)}));
+  if(v.type==='scatter') ['x','y'].forEach(k=>{ if(v[k]&&!MV_KEYS[v[k].trim()]) extra.push({h:v[k],f:mvParse(v[k])}); });
+  const csv=[[v.agg||'day',...F.map(f=>f.key),...extra.map(e=>'"'+e.h.replace(/"/g,"'")+'"')].join(',')].concat(rows.map(r=>[r._k,...F.map(f=>r[f.key]??''),...extra.map(e=>e.f(r)??'')].join(','))).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(v.name||'view').replace(/[^\w-]+/g,'_')+'.csv'; a.click(); }
+function mvExport(){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(MV,null,1)],{type:'application/json'})); a.download='views.json'; a.click(); }
+document.addEventListener('change',async e=>{ if(e.target.id!=='mvImport') return; const f=e.target.files[0]; if(!f) return;
+  try{ const j=JSON.parse(await f.text()); if(!Array.isArray(j)) throw Error('not a list of views'); MV=j; mvStore(); mineView(); $('mvMsg').textContent=`Imported ${j.length} views.`; }catch(err){ $('mvMsg').textContent='Import failed: '+err.message; } e.target.value=''; });
+async function mvSaveRepo(){
+  const txt=JSON.stringify(MV,null,1); let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){}
+  if(D.repo) window.open(`https://github.com/${D.repo}/edit/main/web/views.json`,'_blank','noopener');
+  $('mvMsg').textContent = ok ? 'Views copied. On GitHub: select all, paste, Commit. Every device gets them after the next update (~1 min).' : 'Copy failed: use "Download views" and upload the file as web/views.json.';
+}
+// ---------- my views: editor
+function mvEdit(idv){
+  mvFields();
+  const base = idv ? MV.find(v=>v.id===idv) : {id:Date.now().toString(36),name:'New view',type:'time',agg:'week',range:{preset:'12m'},filter:{},series:[{expr:'gas_kwh',label:'Gas',type:'bar'}],x:'outdoor_t',y:'gas_kwh',colorBy:'none',fit:true};
+  const v=JSON.parse(JSON.stringify(base)); v.filter=v.filter||{}; v.range=v.range||{preset:'12m'}; v.series=v.series||[];
+  const E=$('mvEditor'); E.hidden=false; window.scrollTo(0,0);
+  const F=(D.series||{}).fields||[];
+  const opt=(val,list)=>list.map(([k,l])=>`<option value="${k}"${String(val)===String(k)?' selected':''}>${l}</option>`).join('');
+  const html=()=>`<div class="cardhead"><h2>${idv?'Edit view':'New view'}</h2><div class="controls"><button class="cta" id="edSave">Save</button><button id="edCancel">Cancel</button></div></div>
+  <div class="ed"><div>
+    <div class="f"><label class="l">Name</label><input id="edName" value="${esc(v.name)}"></div>
+    <div class="row2"><div class="f"><label class="l">Type</label><select id="edType">${opt(v.type,[['time','Time series'],['scatter','Scatter (X vs Y)'],['table','Table']])}</select></div>
+      <div class="f"><label class="l">Group by</label><select id="edAgg">${opt(v.agg,[['day','Day'],['week','Week'],['month','Month']])}</select></div></div>
+    <div class="row2"><div class="f"><label class="l">Date range</label><select id="edRange">${opt(v.range.preset,[['30d','Last 30 days'],['3m','Last 3 months'],['12m','Last 12 months'],['all','All data'],['custom','Custom']])}</select></div>
+      <div class="f"><label class="l">Days</label><select id="edDays">${opt(v.filter.days||'all',[['all','All days'],['weekday','Weekdays'],['weekend','Weekends']])}</select></div></div>
+    <div class="row2" id="edCustom" style="${v.range.preset==='custom'?'':'display:none'}"><div class="f"><label class="l">From</label><input type="date" id="edFrom" value="${v.range.from||''}"></div><div class="f"><label class="l">To</label><input type="date" id="edTo" value="${v.range.to||''}"></div></div>
+    <div class="row2"><div class="f"><label class="l">Season</label><select id="edSeason">${opt(v.filter.season||'all',[['all','All year'],['heating','Heating season (Oct–Apr)'],['summer','Summer (May–Sep)']])}</select></div>
+      <div class="f"><label class="l">Outdoor temp (°C)</label><div class="row2"><input id="edAbove" placeholder="≥ min" value="${v.filter.above??''}"><input id="edBelow" placeholder="< max" value="${v.filter.below??''}"></div></div></div>
+    <div class="f" style="flex-direction:row;gap:16px;flex-wrap:wrap">
+      <label class="chk"><input type="checkbox" id="edWide"${v.wide?' checked':''}> Full width</label><label class="chk"><input type="checkbox" id="edTall"${v.tall?' checked':''}> Tall</label>
+      <label class="chk" id="edStackW"><input type="checkbox" id="edStack"${v.stacked?' checked':''}> Stack bars</label><label class="chk" id="edFitW"><input type="checkbox" id="edFit"${v.fit!==false?' checked':''}> Best-fit line</label></div>
+    <div class="label" style="margin-top:6px">Fields (click to insert) · formulas: + − × ÷ ( ) ^ min() max() abs() round() sqrt()</div>
+    <div class="fref">${F.map(f=>`<div><code data-k="${f.key}">${f.key}</code> ${esc(f.label)} (${f.unit}, ${f.agg==='sum'?'summed':f.agg==='mean'?'averaged':'last'})</div>`).join('')}</div>
+  </div><div>
+    <div id="edScatter" style="${v.type==='scatter'?'':'display:none'}">
+      <div class="row2"><div class="f"><label class="l">X formula</label><input id="edX" list="mvKeys" value="${esc(v.x||'')}"></div><div class="f"><label class="l">X label</label><input id="edXL" value="${esc(v.xLabel||'')}"></div></div>
+      <div class="row2"><div class="f"><label class="l">Y formula</label><input id="edY" list="mvKeys" value="${esc(v.y||'')}"></div><div class="f"><label class="l">Y label</label><input id="edYL" value="${esc(v.yLabel||'')}"></div></div>
+      <div class="f"><label class="l">Colour by</label><select id="edCol">${opt(v.colorBy||'none',[['none','Nothing'],['month','Month'],['radiator','Radiator setting'],['weekday','Weekday / weekend'],['season','Season'],['year','Year']])}</select></div>
+    </div>
+    <div id="edSeries" style="${v.type==='scatter'?'display:none':''}"><div class="label" style="margin-bottom:6px">Series: formula · label · type · axis · colour</div><div id="edSRows"></div><button id="edAddS">+ Add series</button></div>
+    <div class="err" id="edErr"></div>
+    <div class="card" style="margin-top:10px;padding:12px" id="edPrev"><div class="chart"><canvas id="mv_preview"></canvas></div><div class="mvtable tablewrap" style="display:none;max-height:300px"></div><div class="mvstats"></div></div>
+  </div></div><datalist id="mvKeys">${F.map(f=>`<option value="${f.key}">`).join('')}</datalist>`;
+  E.innerHTML=html();
+  let lastFocus=null;
+  const srows=()=>{ $('edSRows').innerHTML=v.series.map((s,i)=>`<div class="srow" data-i="${i}"><input data-p="expr" list="mvKeys" value="${esc(s.expr)}" placeholder="formula"><input data-p="label" value="${esc(s.label||'')}" placeholder="label">
+      <select data-p="type">${opt(s.type||'bar',[['bar','Bar'],['line','Line']])}</select><select data-p="axis">${opt(s.axis||'y',[['y','Left'],['y2','Right']])}</select>
+      <input type="color" data-p="color" value="${s.color||MV_PAL[i%MV_PAL.length]}"><button data-del="${i}" title="Remove">✕</button></div>`).join(''); };
+  srows();
+  const read=()=>{ v.name=$('edName').value; v.type=$('edType').value; v.agg=$('edAgg').value; v.range={preset:$('edRange').value,from:$('edFrom').value,to:$('edTo').value};
+    v.filter={days:$('edDays').value,season:$('edSeason').value,above:$('edAbove').value,below:$('edBelow').value};
+    v.wide=$('edWide').checked; v.tall=$('edTall').checked; v.stacked=$('edStack').checked; v.fit=$('edFit').checked;
+    v.x=$('edX').value; v.y=$('edY').value; v.xLabel=$('edXL').value; v.yLabel=$('edYL').value; v.colorBy=$('edCol').value;
+    $('edSRows').querySelectorAll('.srow').forEach(r=>{ const s=v.series[+r.dataset.i]; r.querySelectorAll('[data-p]').forEach(el=>s[el.dataset.p]=el.value); });
+    $('edScatter').style.display=v.type==='scatter'?'':'none'; $('edSeries').style.display=v.type==='scatter'?'none':''; $('edCustom').style.display=v.range.preset==='custom'?'':'none';
+    $('edStackW').style.display=v.type==='time'?'':'none'; $('edFitW').style.display=v.type==='scatter'?'':'none'; };
+  const preview=()=>{ read(); $('edErr').textContent=''; const P=$('edPrev'); P.querySelector('.chart').style.display=''; P.querySelector('.mvtable').style.display='none';
+    try{ if(v.type==='scatter'){ mvParse(v.x); mvParse(v.y); } else v.series.forEach(s=>mvParse(s.expr)); mvRender(v,P); return true; }catch(err){ $('edErr').textContent=err.message; return false; } };
+  E.oninput=E.onchange=e=>{ if(e.target.closest('.srow')||e.target.closest('.ed')) preview(); };
+  E.addEventListener('focusin',e=>{ if(e.target.matches('#edX,#edY,.srow input[data-p=expr]')) lastFocus=e.target; });
+  E.onclick=e=>{ const t=e.target;
+    if(t.dataset.k){ const el=lastFocus||(v.type==='scatter'?$('edY'):$('edSRows').querySelector('input[data-p=expr]')); if(el){ const p=el.selectionStart??el.value.length; el.value=el.value.slice(0,p)+t.dataset.k+el.value.slice(el.selectionEnd??p); el.focus(); preview(); } }
+    if(t.id==='edAddS'){ read(); v.series.push({expr:'',label:'',type:'line'}); srows(); }
+    if(t.dataset.del!=null){ read(); v.series.splice(+t.dataset.del,1); srows(); preview(); }
+    if(t.id==='edCancel'){ E.hidden=true; E.innerHTML=''; }
+    if(t.id==='edSave'){ if(!preview()) return; const i=MV.findIndex(x=>x.id===v.id); if(i>=0) MV[i]=v; else MV.unshift(v); mvStore(); E.hidden=true; E.innerHTML=''; mineView(); }
+  };
+  preview();
+}
+
 // ---------- water
 function waterView(){
   const W=D.water||{};
@@ -934,7 +1171,7 @@ function downloadCsv(){
 function render(view){
   if(!D) return;
   try{
-    ({overview, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, data:dataView})[view]();
+    ({overview, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, mine:mineView, data:dataView})[view]();
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
