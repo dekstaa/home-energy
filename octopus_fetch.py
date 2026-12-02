@@ -9,6 +9,7 @@ Cost per half hour = kWh x the unit rate valid at that moment (inc. VAT), plus t
 standing charge, so it handles Flexible price-cap changes, Agile, Tracker, Go etc.
 """
 import argparse
+import re
 import base64
 import bisect
 import json
@@ -27,6 +28,13 @@ TIMEOUT = 60
 
 class ApiError(Exception):
     pass
+
+
+def safe(e):
+    """Error text without URLs, account or meter numbers (for public logs)."""
+    msg = re.sub(r"https?://\S+", "<url>", str(e))
+    msg = re.sub(r"\bA-[0-9A-F]{8}\b", "<id>", msg)
+    return re.sub(r"\b(?=[A-Z0-9]*\d)[A-Z0-9]{6,}\b", "<id>", msg)  # MPAN/MPRN/serials
 
 
 def _request(url, headers=None):
@@ -192,7 +200,8 @@ def fetch_all(cfg, con):
     meta["account"] = api.account
     points = api.discover()
     energy.log_fetch(con, "account", True, f"{len(points)} meter points")
-    print(f"  account {api.account}: " + ", ".join(f"{p['fuel']} {p['point']} ({len(p['serials'])} meters)" for p in points))
+    # Never print meter numbers or the account number: Actions logs are public on a public repo
+    print("  account: " + ", ".join(f"{sum(1 for p in points if p['fuel']==f)} {f} meter point(s)" for f in energy.FUELS))
 
     for fuel in energy.FUELS:
         fps = [p for p in points if p["fuel"] == fuel]
@@ -202,14 +211,14 @@ def fetch_all(cfg, con):
         # consumption: keep the largest reading per half hour across serials (handles meter swaps and duplicates)
         best = {}
         for p in fps:
-            for serial in p["serials"]:
+            for n, serial in enumerate(p["serials"], 1):
                 try:
                     rows = api.consumption(fuel, p["point"], serial, _iso(since))
-                    print(f"  {fuel} {serial}: {len(rows)} half-hour readings")
-                    energy.log_fetch(con, f"consumption {fuel} {serial}", True, f"{len(rows)} readings")
+                    print(f"  {fuel} meter {n}: {len(rows)} half-hour readings")
+                    energy.log_fetch(con, f"consumption {fuel} meter {n}", True, f"{len(rows)} readings")
                 except ApiError as e:
-                    print(f"  {fuel} {serial}: {e}")
-                    energy.log_fetch(con, f"consumption {fuel} {serial}", False, e)
+                    print(f"  {fuel} meter {n}: {safe(e)}")
+                    energy.log_fetch(con, f"consumption {fuel} meter {n}", False, safe(e))
                     continue
                 for r in rows:
                     if r["start"] not in best or r["kwh"] > best[r["start"]]["kwh"]:
@@ -224,7 +233,7 @@ def fetch_all(cfg, con):
                          cfg.getfloat("octopus", "gas_calorific_value", fallback=39.5) / 3.6
                 for r in rows:
                     r["kwh"] *= factor
-            print(f"  gas unit: {'m3, converted to kWh' if is_m3 else 'kWh'} ({why})")
+            print(f"  gas unit: {'m3, converted to kWh' if is_m3 else 'kWh'}")
 
         agreements = [a for p in fps for a in p["agreements"]]
         try:
@@ -232,8 +241,8 @@ def fetch_all(cfg, con):
             energy.log_fetch(con, f"rates {fuel}", True, ", ".join(i["tariff_code"] for i in info))
         except ApiError as e:
             unit, standing, info = Timeline([]), Timeline([]), []
-            energy.log_fetch(con, f"rates {fuel}", False, e)
-            print(f"  {fuel} rates: {e}")
+            energy.log_fetch(con, f"rates {fuel}", False, safe(e))
+            print(f"  {fuel} rates: {safe(e)}")
         missing = 0
         for r in rows:
             p = unit.at(_dt(r["start"]))

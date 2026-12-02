@@ -17,14 +17,21 @@ from datetime import datetime, timedelta, timezone
 import energy
 import octopus_fetch
 
-PBKDF2_ITER = 310_000
+PBKDF2_ITER = 600_000  # OWASP 2023 recommendation for PBKDF2-SHA256
+
+
+def site_salt():
+    """Fixed per site, so a browser can keep the derived key instead of the password.
+    Salts don't need to be secret, only unique."""
+    import hashlib
+    return hashlib.sha256(("home-energy:" + os.environ.get("GITHUB_REPOSITORY", "local")).encode()).digest()[:16]
 
 
 def encrypt(payload: bytes, password: str) -> dict:
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-    salt, iv = os.urandom(16), os.urandom(12)
+    salt, iv = site_salt(), os.urandom(12)
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=PBKDF2_ITER).derive(password.encode())
     ct = AESGCM(key).encrypt(iv, payload, None)
     b64 = lambda b: base64.b64encode(b).decode()
@@ -64,8 +71,8 @@ def main():
         ok = True
         energy.log_fetch(con, "update complete", True, "")
     except octopus_fetch.ApiError as e:
-        print(f"  octopus: {e}")
-        energy.log_fetch(con, "octopus", False, e)
+        print(f"  octopus: {octopus_fetch.safe(e)}")
+        energy.log_fetch(con, "octopus", False, octopus_fetch.safe(e))
         meta, ok = {}, False
 
     meta["repo"] = os.environ.get("GITHUB_REPOSITORY")
