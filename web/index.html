@@ -135,12 +135,13 @@ input[type=checkbox]{accent-color:var(--accent)}
 .ed label.l{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .ed input,.ed select{font:inherit;font-size:13px;padding:7px 10px;background:#1d1926;border:1px solid var(--line);color:var(--ink);border-radius:8px;min-width:0}
 .ed .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.srow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 74px 64px 34px 28px;gap:6px;align-items:center;margin-bottom:6px}
+.srow{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr) 74px 64px 34px 28px;gap:6px;align-items:center;margin-bottom:6px}
 .srow input[type=color]{padding:0;height:32px;width:34px;border-radius:6px}
 .fref{font-family:var(--mono);font-size:11px;color:var(--muted);columns:2;column-gap:14px;margin-top:6px}
 .fref code{color:var(--ink);cursor:pointer}
 .err{color:var(--bad);font-size:12px}
-@media (max-width:900px){.ed{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:1fr 1fr 70px 60px 34px 28px}}
+.pk{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:wrap}.pk select{max-width:100%}.pk .pkA{flex:1 1 160px}.pk .pkB{flex:1 1 140px}.pk .pkT{flex:1 1 200px}.pk .pkOp{width:58px}.pkMode{padding:5px 9px;font-family:var(--mono)}
+@media (max-width:900px){.ed{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:1fr 1fr 1fr 34px 28px}.srow .pk{grid-column:1/-1}}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp{grid-template-columns:repeat(3,minmax(0,1fr))}.r-2-1,.r-1-1{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:860px){
   .app{display:block}
@@ -188,6 +189,9 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="data"><i>10</i>Data</button>
     </nav>
     <div class="side-foot">
+      <label class="f" style="display:flex;flex-direction:column;gap:5px"><span class="label">Show figures as</span>
+        <select id="normSel" style="font:inherit;font-size:12.5px;padding:7px 10px;background:#1d1926;border:1px solid var(--line);color:var(--ink);border-radius:10px">
+          <option value="off">Actual</option><option value="w">Normal-weather year (gas)</option><option value="wd">Normal weather + daylight</option></select></label>
       <div class="fresh" id="fresh"></div>
       <a id="btnUpdate" class="cta" target="_blank" rel="noopener">Update now</a>
       <button id="btnLock" onclick="lockNow()">Lock</button>
@@ -384,14 +388,15 @@ input[type=checkbox]{accent-color:var(--accent)}
         <div class="cardhead"><h2 id="lgFormTitle">Add an event</h2><div class="sub">Anything that changed: settings, repairs, people, appliances, habits</div></div>
         <div class="ed" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
           <div class="f"><label class="l">Date</label><input type="date" id="lgDate"></div>
-          <div class="f"><label class="l">Event type</label><input id="lgType" list="lgTypes" placeholder="e.g. irrigation, new_fridge"></div>
-          <div class="f"><label class="l">Value</label><input id="lgValue" placeholder="e.g. every 48h, 56, on"></div>
+          <div class="f"><label class="l">Event type</label><select id="lgTypeSel"></select><input id="lgType" placeholder="new type name, e.g. new_fridge" hidden style="margin-top:6px"></div>
+          <div class="f"><label class="l" id="lgValueL">Value</label><input id="lgValue" placeholder="optional"></div>
           <div class="f" style="grid-column:span 2"><label class="l">Note</label><input id="lgNote" placeholder="anything"></div>
         </div>
         <div class="f" style="margin:4px 0 12px"><label class="l">Relates to (none ticked = everything)</label>
           <div style="display:flex;gap:16px;flex-wrap:wrap" id="lgApplies">
             <label class="chk"><input type="checkbox" value="electricity"> Electricity</label><label class="chk"><input type="checkbox" value="gas"> Gas</label>
             <label class="chk"><input type="checkbox" value="heating"> Heating</label><label class="chk"><input type="checkbox" value="water"> Water</label></div></div>
+        <p class="sub" id="lgHint" style="margin:0 0 6px;color:var(--ink)"></p>
         <p class="sub" style="margin:0 0 10px">Any event type works as a marker. These ones also change the analysis: <b>radiator_temp</b> (value °C) · <b>hive_target</b> (value °C, caps the Hive schedule, e.g. 20) · <b>insulation</b> / <b>draughtproofing</b> / <b>glazing</b> (splits the heat-loss fit before/after) · <b>moved_in</b> (analysis starts) · <b>pressure</b> (e.g. 0.9->1.6) · <b>irrigation</b> · <b>wood_burner</b> (day left out of heating fits).</p>
         <div class="controls"><button class="cta" id="lgAdd">Add event</button><button id="lgCancel" hidden>Cancel edit</button><span class="err" id="lgErr"></span></div>
         <datalist id="lgTypes"></datalist>
@@ -450,7 +455,7 @@ const S = {
   ovFuel: localGet('ovFuel')||'both', ovUnit: localGet('ovUnit')||'kwh', ovRange: localGet('ovRange')||'24',
   cmpFuel: localGet('cmpFuel')||'electricity', cmpWindow: localGet('cmpWindow')||'3',
   wxView: localGet('wxView')||'sig', wxFuel: localGet('wxFuel')||'gas',
-  tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
+  norm: localGet('norm')||'off', tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
 const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', log:'Event log', data:'Data'};
@@ -499,7 +504,7 @@ function wxCell(r, f){
   return deltaHtml(pct(r[f+'_kwh'], w['exp_'+f]));
 }
 function wxFactor(m, f){
-  if(!wxAdj || !reliable(f)) return 1;
+  if(!wxAdj || S.norm!=='off' || !reliable(f)) return 1;
   const a=wxM(m), b=wxM(prevYear(m));
   if(!a || !b || a['exp_'+f]==null || !b['exp_'+f]) return 1;
   return a['exp_'+f]/b['exp_'+f];
@@ -526,10 +531,10 @@ function show(view){
 document.getElementById('nav').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) show(b.dataset.view); });
 addEventListener('hashchange',()=>show(location.hash.slice(1)));
 document.addEventListener('click',e=>{
-  const b=e.target.closest('.seg[data-set] button'); if(b){ const k=b.closest('.seg').dataset.set; S[k]=b.dataset.v; localSet(k,b.dataset.v); syncSegs(); render(S.view); return; }
+  const b=e.target.closest('.seg[data-set] button'); if(b){ const k=b.closest('.seg').dataset.set; S[k]=b.dataset.v; localSet(k,b.dataset.v); if(k==='norm') applyNorm(); syncSegs(); render(S.view); return; }
   const w=e.target.closest('#cmpSeg button'); if(w){ S.cmpWindow=w.dataset.w; localSet('cmpWindow',S.cmpWindow); syncSegs(); render('compare'); }
 });
-document.addEventListener('change',e=>{ if(e.target.id==='wxAdj'){ wxAdj=e.target.checked; localSet('wxAdj',wxAdj?'1':'0'); render('compare'); } });
+document.addEventListener('change',e=>{ if(e.target.id==='normSel'){ S.norm=e.target.value; localSet('norm',S.norm); applyNorm(); render(S.view); return; } if(e.target.id==='wxAdj'){ wxAdj=e.target.checked; localSet('wxAdj',wxAdj?'1':'0'); render('compare'); } });
 
 // ---------- shared header bits
 function freshness(d){
@@ -584,7 +589,7 @@ function overview(){
   const o = baseOpts('kWh', money);
   if(fuels.length>1){ o.scales.x.stacked=true; o.scales.y.stacked=true; o.plugins.tooltip.callbacks.footer=c=>'Total: '+(money?gbp(c.reduce((s,x)=>s+x.parsed.y,0)):fmt(c.reduce((s,x)=>s+x.parsed.y,0))+' kWh'); }
   draw('cOverview',{type:'bar',data:{labels:rows.map(r=>monthLabel(r.month)),datasets:ds},options:o});
-  $('ovTitle').textContent = (S.ovFuel==='both'?'Electricity and gas':FUEL[S.ovFuel].name)+(money?' cost':' use')+' by month';
+  $('ovTitle').textContent = (S.ovFuel==='both'?'Electricity and gas':FUEL[S.ovFuel].name)+(money?' cost':' use')+' by month'+(S.norm!=='off'?' (adjusted)':'');
   $('ovLegend').innerHTML = fuels.map(f=>`<span><i class="sw" style="background:var(${FUEL[f].col})"></i>${FUEL[f].name}</span>`).join('')+
     `<span><i class="sw" style="background:var(--prev)"></i>Lighter = month still in progress</span>`+
     (fuels.length===1&&!money?`<span><i class="sw line"></i>Target</span>`:'')+(fuels.length>1?'<span>Stacked</span>':'');
@@ -627,12 +632,12 @@ function sumLastYear(months, key){
 }
 function compare(){
   const now = windowMonths(S.cmpWindow), was = now.map(prevYear), bm = byMonth();
-  const tw=$('wxToggleWrap'); tw.style.display = W() ? '' : 'none'; $('wxAdj').checked = wxAdj;
+  const tw=$('wxToggleWrap'); tw.style.display = W()&&S.norm==='off' ? '' : 'none'; $('wxAdj').checked = wxAdj;
   const fuels=['gas','electricity'].filter(reliable); $('wxAdjNote').textContent = fuels.length ? `(${fuels.join(' and ')})` : '(no reliable model yet)';
   if(!now.length){ $('cmpTiles').innerHTML='<div class="sub">No complete months yet.</div>'; }
   else {
     const span = a => a.length===1 ? monthLabel(a[0]) : `${monthLabel(a[0])} – ${monthLabel(a[a.length-1])}`;
-    $('cmpRange').textContent = `${span(now)} vs ${span(was)} · complete months only`+(was.every(m=>bm[m])?'':' · some months last year have no data');
+    $('cmpRange').textContent = `${span(now)} vs ${span(was)} · complete months only`+(was.every(m=>bm[m])?'':' · some months last year have no data')+(S.norm!=='off'?' · '+normNote():'');
     const tile = (label, key, money) => {
       const a=sumOver(now,key), b=sumLastYear(now,key), f=key.startsWith('electricity')?'electricity':'gas';
       const v = x => money ? gbp(x) : fmt(x)+' kWh';
@@ -814,6 +819,22 @@ function costsView(){
       : '<tr><td colspan="6" class="sub" style="text-align:left">No price changes since you moved in, or your tariff changes every half hour.</td></tr>')+'</tbody>';
 }
 
+// ---------- normalisation switch
+function applyNorm(){
+  const ns=$('normSel'); if(ns) ns.value=S.norm||'off';
+  if(!D) return; if(!D._monthlyRaw) D._monthlyRaw=D.monthly;
+  const n=S.norm||'off';
+  D.monthly=D._monthlyRaw.map(r=>{ const o={...r};
+    if(n!=='off'&&r.gas_kwh_w!=null){ o.gas_kwh=r.gas_kwh_w; o.gas_cost=r.gas_cost_w; }
+    if(n==='wd'&&r.electricity_kwh_d!=null){ o.electricity_kwh=r.electricity_kwh_d; o.electricity_cost=r.electricity_cost_d; }
+    return o; });
+  const N=D.normalise||{}, el=$('acct');
+  if(el){ const base=`Octopus ${D.account}`; el.innerHTML = n==='off'?base:`${base} <b>|</b> <span style="color:var(--accent)">${n==='w'?'gas adjusted to a normal-weather year':'gas adjusted for weather, electricity for daylight'}</span>`; }
+}
+function normNote(){ const N=D.normalise||{}; if(!N.available) return '';
+  const g=N.gas_fit, e=N.elec_fit;
+  return `Normal year = average temperatures ${N.normal_years[0]}–${N.normal_years[1]}. Gas moves ${g?fmt(g.slope,2):'–'} kWh per degree-day of difference (R² ${g?fmt(g.r2,2):'–'}).`+
+    ` Electricity moves ${e&&e.slope>0?fmt(e.slope,2)+' kWh per hour of extra darkness (R² '+fmt(e.r2,2)+')':'– no daylight effect found'}. Standing charges are not adjusted.`; }
 // ---------- my views: expression engine (no eval: the page's security policy blocks it)
 function mvParse(src){
   const t=[]; const re=/\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/(),^]))/y; let m; re.lastIndex=0;
@@ -843,7 +864,10 @@ const isoWeek=d=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-(
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], WDAY=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 function mvBase(v){
   const F=mvFields(), R=(D.series||{}).rows||[];
-  let rows=R.map(r=>{const o={day:r[0]};F.forEach((f,i)=>o[f.key]=r[i+1]);return o;});
+  let rows=R.map(r=>{const o={day:r[0]};F.forEach((f,i)=>o[f.key]=r[i+1]);
+    if(S.norm!=='off'&&v.norm!==false){ if(o.gas_kwh_wn!=null){o.gas_kwh=o.gas_kwh_wn;o.gas_cost=o.gas_cost_wn;} if(o.heating_kwh_wn!=null) o.heating_kwh=o.heating_kwh_wn; }
+    if(S.norm==='wd'&&v.norm!==false&&o.elec_kwh_dn!=null){o.elec_kwh=o.elec_kwh_dn;o.elec_cost=o.elec_cost_dn;}
+    return o;});
   const last=rows.length?rows[rows.length-1].day:'', back=n=>new Date(new Date(last)-n*864e5).toISOString().slice(0,10);
   const rg=v.range||{preset:'12m'};
   const from=rg.preset==='custom'?rg.from:rg.preset==='30d'?back(30):rg.preset==='3m'?back(91):rg.preset==='12m'?back(365):'';
@@ -917,8 +941,8 @@ function mvRender(v, host){
     const fit=linfit(pts);
     if(fit&&v.fit!==false){ const xs=pts.map(p=>p.x), x0=Math.min(...xs), x1=Math.max(...xs); ds.unshift({type:'line',label:'Best fit',data:[{x:x0,y:fit.a*x0+fit.b},{x:x1,y:fit.a*x1+fit.b}],borderColor:css('--white'),borderDash:[5,4],borderWidth:1.5,pointRadius:0,parsing:false}); }
     const o=baseOpts(''); o.interaction={mode:'nearest',intersect:true};
-    o.scales.x={type:'linear',grid:{color:css('--line')},ticks:{color:css('--muted')},title:{display:true,text:(v.xLabel||v.x)+(mvUnit(v.x)?' ('+mvUnit(v.x)+')':''),color:css('--muted')}};
-    o.scales.y.beginAtZero=false; o.scales.y.title={display:true,text:(v.yLabel||v.y)+(mvUnit(v.y)?' ('+mvUnit(v.y)+')':''),color:css('--muted')};
+    o.scales.x={type:'linear',grid:{color:css('--line')},ticks:{color:css('--muted')},title:{display:true,text:(v.xLabel||prettyExpr(v.x))+(mvUnit(v.x)?' ('+mvUnit(v.x)+')':''),color:css('--muted')}};
+    o.scales.y.beginAtZero=false; o.scales.y.title={display:true,text:(v.yLabel||prettyExpr(v.y))+(mvUnit(v.y)?' ('+mvUnit(v.y)+')':''),color:css('--muted')};
     o.plugins.legend={display:gs.length>1,labels:{color:css('--muted'),filter:i=>i.text!=='Best fit'}};
     o.plugins.tooltip.callbacks={label:c=>c.raw.k?`${c.raw.k}: ${fmt(c.raw.x,2)}, ${fmt(c.raw.y,2)}`:'Best fit'};
     draw(id,{type:'scatter',data:{datasets:ds},options:o});
@@ -927,7 +951,7 @@ function mvRender(v, host){
     const S=(v.series||[]).map((s,i)=>({...s,f:mvParse(s.expr),col:s.color||MV_PAL[i%MV_PAL.length]}));
     // one dataset per series per group (year)
     const sets=[]; S.forEach((s,si)=>groups.forEach((g,gi)=>{ const m=new Map(g.rows.map(r=>[String(r._k),r]));
-      sets.push({s,si,g,gi,name:multi?`${s.label||s.expr} · ${g.name}`:(s.label||s.expr),col:multi?(S.length>1&&si>0?MV_PAL[(gi+3)%MV_PAL.length]:MV_PAL[gi%MV_PAL.length]):s.col,
+      sets.push({s,si,g,gi,name:multi?`${s.label||prettyExpr(s.expr)} · ${g.name}`:(s.label||prettyExpr(s.expr)),col:multi?(S.length>1&&si>0?MV_PAL[(gi+3)%MV_PAL.length]:MV_PAL[gi%MV_PAL.length]):s.col,
         vals:keys.map(k=>{const r=m.get(String(k));return r?s.f(r):null;})}); }));
     const labels=keys.map(k=>label(k));
     if(v.type==='table'){
@@ -1010,6 +1034,42 @@ async function mvSaveRepo(){
   if(D.repo) window.open(`https://github.com/${D.repo}/edit/main/web/views.json`,'_blank','noopener');
   $('mvMsg').textContent = ok ? 'Views copied. On GitHub: select all, paste, Commit. Every device gets them after the next update (~1 min).' : 'Copy failed: use "Download views" and upload the file as web/views.json.';
 }
+// ---------- field picker (menus instead of typing)
+const FCAT=k=>/_wn$|_dn$|^hdd|^daylight/.test(k)?'Weather / daylight adjusted':/^elec/.test(k)?'Electricity':/^(gas|heating|radiator|at_target)/.test(k)?'Gas & heating':/^(outdoor|indoor)/.test(k)?'Temperature':/^water/.test(k)?'Water':'Other';
+const FCATS=['Electricity','Gas & heating','Temperature','Water','Weather / daylight adjusted','Other'];
+const fLabel=k=>{const f=MV_KEYS[k]; return f?`${f.label} (${f.unit})`:k;};
+function fieldOptions(sel,extra=''){ const F=(D.series||{}).fields||[];
+  return extra+FCATS.map(c=>{const fs=F.filter(f=>FCAT(f.key)===c); return fs.length?`<optgroup label="${c}">${fs.map(f=>`<option value="${f.key}"${f.key===sel?' selected':''}>${esc(f.label)} (${f.unit})</option>`).join('')}</optgroup>`:'';}).join(''); }
+const OPS=[['','—'],['+','+'],['-','−'],['*','×'],['/','÷']];
+function simpleParse(expr){ expr=(expr||'').trim(); if(!expr) return {a:'',op:'',b:'',n:''};
+  const m=expr.match(/^([A-Za-z_]\w*)\s*(?:([-+*/])\s*(?:([A-Za-z_]\w*)|(\d+(?:\.\d+)?)))?$/);
+  if(!m||!(m[1] in MV_KEYS)||(m[3]&&!(m[3] in MV_KEYS))) return null; return {a:m[1],op:m[2]||'',b:m[3]||'',n:m[4]||''}; }
+function pickerHtml(expr, cls=''){ const p=simpleParse(expr), text=!p;
+  const q=p||{a:'',op:'',b:'',n:''};
+  return `<div class="pk ${cls}" data-mode="${text?'text':'simple'}">
+    <span class="pkS" ${text?'hidden':''}><select class="pkA">${fieldOptions(q.a,q.a?'':'<option value="" selected>choose…</option>')}</select>
+      <select class="pkOp" title="maths">${OPS.map(([v,l])=>`<option value="${v}"${v===q.op?' selected':''}>${l}</option>`).join('')}</select>
+      <select class="pkB" ${q.op?'':'hidden'}>${fieldOptions(q.b,`<option value="#"${q.n?' selected':''}>a number…</option>`)}</select>
+      <input class="pkN" type="number" step="any" value="${q.n}" ${q.op&&q.n?'':'hidden'} placeholder="number" style="width:80px"></span>
+    <input class="pkT" list="mvKeys" value="${esc(expr||'')}" placeholder="formula, e.g. gas_kwh / hdd" ${text?'':'hidden'}>
+    <button type="button" class="pkMode" title="${text?'Back to menus':'Type a formula instead'}">${text?'☰':'ƒx'}</button></div>`; }
+function pickerRead(el){ if(el.dataset.mode==='text') return el.querySelector('.pkT').value.trim();
+  const a=el.querySelector('.pkA').value, op=el.querySelector('.pkOp').value; if(!a) return ''; if(!op) return a;
+  const b=el.querySelector('.pkB').value; if(b==='#'){ const n=el.querySelector('.pkN').value; return n===''?a:`${a} ${op} ${n}`; } return `${a} ${op} ${b}`; }
+function pickerWire(root, onChange){
+  root.addEventListener('change',e=>{ const pk=e.target.closest('.pk'); if(!pk) return;
+    if(e.target.classList.contains('pkOp')||e.target.classList.contains('pkB')){ const op=pk.querySelector('.pkOp').value, b=pk.querySelector('.pkB');
+      b.hidden=!op; pk.querySelector('.pkN').hidden=!op||b.value!=='#'; }
+    onChange&&onChange(); });
+  root.addEventListener('click',e=>{ const btn=e.target.closest('.pkMode'); if(!btn) return; const pk=btn.closest('.pk');
+    if(pk.dataset.mode==='simple'){ const ex=pickerRead(pk); pk.dataset.mode='text'; pk.querySelector('.pkS').hidden=true; const t=pk.querySelector('.pkT'); t.hidden=false; t.value=ex; t.focus(); btn.textContent='☰'; btn.title='Back to menus'; }
+    else { const ex=pk.querySelector('.pkT').value, p=simpleParse(ex);
+      if(!p&&ex.trim()){ btn.title="This formula is too complex for the menus"; btn.animate([{transform:'translateX(-3px)'},{transform:'translateX(3px)'},{transform:'none'}],{duration:200}); return; }
+      pk.outerHTML=pickerHtml(ex, pk.className.replace('pk','').trim()); onChange&&onChange(); return; }
+    onChange&&onChange(); });
+}
+function prettyExpr(expr){ const p=simpleParse(expr); if(!p) return expr; const L=k=>(MV_KEYS[k]||{}).label||k;
+  return p.op?`${L(p.a)} ${{'+':'+','-':'−','*':'×','/':'÷'}[p.op]} ${p.b?L(p.b):p.n}`:L(p.a); }
 // ---------- my views: editor
 function mvEdit(idv){
   mvFields();
@@ -1031,14 +1091,16 @@ function mvEdit(idv){
       <div class="f"><label class="l">Outdoor temp (°C)</label><div class="row2"><input id="edAbove" placeholder="≥ min" value="${v.filter.above??''}"><input id="edBelow" placeholder="< max" value="${v.filter.below??''}"></div></div></div>
     <div class="f" style="flex-direction:row;gap:16px;flex-wrap:wrap">
       <label class="chk"><input type="checkbox" id="edWide"${v.wide?' checked':''}> Full width</label><label class="chk"><input type="checkbox" id="edTall"${v.tall?' checked':''}> Tall</label>
+      <label class="chk"><input type="checkbox" id="edNorm"${v.norm!==false?' checked':''}> Follow the Actual/Weather/Daylight switch</label>
       <label class="chk">Events <select id="edEv" style="margin-left:6px">${opt(v.events||'auto',[['auto','related to this chart'],['all','all'],['none','none']])}</select></label>
       <label class="chk" id="edStackW"><input type="checkbox" id="edStack"${v.stacked?' checked':''}> Stack bars</label><label class="chk" id="edFitW"><input type="checkbox" id="edFit"${v.fit!==false?' checked':''}> Best-fit line</label></div>
-    <div class="label" style="margin-top:6px">Fields (click to insert) · formulas: + − × ÷ ( ) ^ min() max() abs() round() sqrt()</div>
-    <div class="fref">${F.map(f=>`<div><code data-k="${f.key}">${f.key}</code> ${esc(f.label)} (${f.unit}, ${f.agg==='sum'?'summed':f.agg==='mean'?'averaged':'last'})</div>`).join('')}</div>
+    <details style="margin-top:6px"><summary class="label" style="cursor:pointer">All field names (for ƒx formulas) · + − × ÷ ( ) ^ min() max() abs() round() sqrt()</summary>
+    <div class="fref">${F.map(f=>`<div><code data-k="${f.key}">${f.key}</code> ${esc(f.label)} (${f.unit}, ${f.agg==='sum'?'summed':f.agg==='mean'?'averaged':'last'})</div>`).join('')}</div></details>
   </div><div>
     <div id="edScatter" style="${v.type==='scatter'?'':'display:none'}">
-      <div class="row2"><div class="f"><label class="l">X formula</label><input id="edX" list="mvKeys" value="${esc(v.x||'')}"></div><div class="f"><label class="l">X label</label><input id="edXL" value="${esc(v.xLabel||'')}"></div></div>
-      <div class="row2"><div class="f"><label class="l">Y formula</label><input id="edY" list="mvKeys" value="${esc(v.y||'')}"></div><div class="f"><label class="l">Y label</label><input id="edYL" value="${esc(v.yLabel||'')}"></div></div>
+      <div class="f"><label class="l">X axis</label><div id="edXP">${pickerHtml(v.x||'outdoor_t')}</div></div>
+      <div class="f"><label class="l">Y axis</label><div id="edYP">${pickerHtml(v.y||'gas_kwh')}</div></div>
+      <div class="row2"><div class="f"><label class="l">X label (optional)</label><input id="edXL" value="${esc(v.xLabel||'')}" placeholder="auto"></div><div class="f"><label class="l">Y label (optional)</label><input id="edYL" value="${esc(v.yLabel||'')}" placeholder="auto"></div></div>
       <div class="f"><label class="l">Colour by</label><select id="edCol">${opt(v.colorBy||'none',[['none','Nothing'],['month','Month'],['radiator','Radiator setting'],['weekday','Weekday / weekend'],['season','Season'],['year','Year']])}</select></div>
     </div>
     <div id="edSeries" style="${v.type==='scatter'?'display:none':''}"><div class="label" style="margin-bottom:6px">Series: formula · label · type · axis · colour</div><div id="edSRows"></div><button id="edAddS">+ Add series</button></div>
@@ -1047,24 +1109,25 @@ function mvEdit(idv){
   </div></div><datalist id="mvKeys">${F.map(f=>`<option value="${f.key}">`).join('')}</datalist>`;
   E.innerHTML=html();
   let lastFocus=null;
-  const srows=()=>{ $('edSRows').innerHTML=v.series.map((s,i)=>`<div class="srow" data-i="${i}"><input data-p="expr" list="mvKeys" value="${esc(s.expr)}" placeholder="formula"><input data-p="label" value="${esc(s.label||'')}" placeholder="label">
+  const srows=()=>{ $('edSRows').innerHTML=v.series.map((s,i)=>`<div class="srow" data-i="${i}">${pickerHtml(s.expr,'sExpr')}<input data-p="label" value="${esc(s.label||'')}" placeholder="label (auto)">
       <select data-p="type">${opt(s.type||'bar',[['bar','Bar'],['line','Line']])}</select><select data-p="axis">${opt(s.axis||'y',[['y','Left'],['y2','Right']])}</select>
       <input type="color" data-p="color" value="${s.color||MV_PAL[i%MV_PAL.length]}"><button data-del="${i}" title="Remove">✕</button></div>`).join(''); };
   srows();
   const read=()=>{ v.name=$('edName').value; v.type=$('edType').value; v.agg=$('edAgg').value; v.overlay=$('edOv').value; v.range={preset:$('edRange').value,from:$('edFrom').value,to:$('edTo').value};
     v.filter={days:$('edDays').value,season:$('edSeason').value,above:$('edAbove').value,below:$('edBelow').value};
-    v.wide=$('edWide').checked; v.events=$('edEv').value; v.tall=$('edTall').checked; v.stacked=$('edStack').checked; v.fit=$('edFit').checked;
-    v.x=$('edX').value; v.y=$('edY').value; v.xLabel=$('edXL').value; v.yLabel=$('edYL').value; v.colorBy=$('edCol').value;
-    $('edSRows').querySelectorAll('.srow').forEach(r=>{ const s=v.series[+r.dataset.i]; r.querySelectorAll('[data-p]').forEach(el=>s[el.dataset.p]=el.value); });
+    v.wide=$('edWide').checked; v.events=$('edEv').value; v.norm=$('edNorm').checked; v.tall=$('edTall').checked; v.stacked=$('edStack').checked; v.fit=$('edFit').checked;
+    v.x=pickerRead($('edXP').querySelector('.pk')); v.y=pickerRead($('edYP').querySelector('.pk')); v.xLabel=$('edXL').value; v.yLabel=$('edYL').value; v.colorBy=$('edCol').value;
+    $('edSRows').querySelectorAll('.srow').forEach(r=>{ const s=v.series[+r.dataset.i]; r.querySelectorAll('[data-p]').forEach(el=>s[el.dataset.p]=el.value); s.expr=pickerRead(r.querySelector('.pk')); });
     $('edScatter').style.display=v.type==='scatter'?'':'none'; $('edSeries').style.display=v.type==='scatter'?'none':''; $('edCustom').style.display=v.range.preset==='custom'?'':'none';
     $('edStackW').style.display=v.type==='time'?'':'none'; $('edFitW').style.display=v.type==='scatter'?'':'none'; };
   const preview=()=>{ read(); $('edErr').textContent=''; const P=$('edPrev'); P.querySelector('.chart').style.display=''; P.querySelector('.mvtable').style.display='none';
-    try{ if(v.type==='scatter'){ mvParse(v.x); mvParse(v.y); } else v.series.forEach(s=>mvParse(s.expr)); mvRender(v,P); return true; }catch(err){ $('edErr').textContent=err.message; return false; } };
+    try{ if(v.type==='scatter'){ mvParse(v.x); mvParse(v.y); } else v.series.forEach(s=>{ if(!s.expr) throw Error('Pick a field for every series'); mvParse(s.expr); }); mvRender(v,P); return true; }catch(err){ $('edErr').textContent=err.message; return false; } };
   E.oninput=E.onchange=e=>{ if(e.target.closest('.srow')||e.target.closest('.ed')) preview(); };
-  E.addEventListener('focusin',e=>{ if(e.target.matches('#edX,#edY,.srow input[data-p=expr]')) lastFocus=e.target; });
+  pickerWire(E, ()=>setTimeout(preview,0));
+  E.addEventListener('focusin',e=>{ if(e.target.matches('.pkT')) lastFocus=e.target; });
   E.onclick=e=>{ const t=e.target;
-    if(t.dataset.k){ const el=lastFocus||(v.type==='scatter'?$('edY'):$('edSRows').querySelector('input[data-p=expr]')); if(el){ const p=el.selectionStart??el.value.length; el.value=el.value.slice(0,p)+t.dataset.k+el.value.slice(el.selectionEnd??p); el.focus(); preview(); } }
-    if(t.id==='edAddS'){ read(); v.series.push({expr:'',label:'',type:'line'}); srows(); }
+    if(t.dataset.k){ const el=lastFocus&&!lastFocus.hidden&&document.contains(lastFocus)?lastFocus:null; if(!el){ const pk=(v.type==='scatter'?$('edYP'):$('edSRows')).querySelector('.pk'); if(pk&&pk.dataset.mode==='simple'){ pk.querySelector('.pkA').value=t.dataset.k; preview(); } return; } if(el){ const p=el.selectionStart??el.value.length; el.value=el.value.slice(0,p)+t.dataset.k+el.value.slice(el.selectionEnd??p); el.focus(); preview(); } }
+    if(t.id==='edAddS'){ read(); v.series.push({expr:'',label:'',type:'line'}); srows(); preview(); }
     if(t.dataset.del!=null){ read(); v.series.splice(+t.dataset.del,1); srows(); preview(); }
     if(t.id==='edCancel'){ E.hidden=true; E.innerHTML=''; }
     if(t.id==='edSave'){ if(!preview()) return; const i=MV.findIndex(x=>x.id===v.id); if(i>=0) MV[i]=v; else MV.unshift(v); mvStore(); E.hidden=true; E.innerHTML=''; mineView(); }
@@ -1072,6 +1135,34 @@ function mvEdit(idv){
   preview();
 }
 
+// ---------- event types: description, value hint, numeric?, default "relates to"
+const EVT={
+  radiator_temp:['Boiler radiator temperature changed','°C, e.g. 56',true,['heating']],
+  hive_target:['Hive target capped (e.g. max 20°C)','°C, e.g. 20',true,['heating']],
+  thermostat:['Thermostat moved','where it is now',false,['heating']],
+  pressure:['Boiler pressure top-up','before->after, e.g. 0.9->1.6',false,['heating']],
+  insulation:['Insulation added (splits the heat-loss fit)','what & where, e.g. loft 250mm',false,['heating','gas']],
+  draughtproofing:['Draught-proofing (splits the heat-loss fit)','what & where',false,['heating','gas']],
+  glazing:['New windows/doors (splits the heat-loss fit)','what & where',false,['heating','gas']],
+  wood_burner:['Wood burner lit (day left out of heating fits)','e.g. evening',false,['heating']],
+  irrigation:['Garden irrigation changed','e.g. daily 90 min, every 48h, off',false,['water']],
+  occupancy:['Who is at home changed','e.g. partner most days',false,[]],
+  away:['Away from home','e.g. holiday until 12th',false,[]],
+  appliance:['Appliance added/removed/repaired','e.g. new A-rated fridge',false,['electricity']],
+  tariff:['Tariff or supplier change','e.g. Octopus Tracker',false,[]],
+  moved_in:['Moved in (analysis starts here)','',false,[]],
+  observation:['Note / observation','what you noticed',false,[]],
+};
+function lgTypeOptions(sel){ const known=Object.keys(EVT), extra=[...new Set(evAll().map(e=>e.event))].filter(t=>!(t in EVT)).sort();
+  return `<option value="">choose…</option><optgroup label="Common">${known.map(k=>`<option value="${k}"${k===sel?' selected':''}>${esc(EVT[k][0])}</option>`).join('')}</optgroup>`+
+    (extra.length?`<optgroup label="Your own types">${extra.map(k=>`<option value="${esc(k)}"${k===sel?' selected':''}>${esc(k)}</option>`).join('')}</optgroup>`:'')+
+    `<option value="__new">+ New type…</option>`; }
+function lgTypeChanged(setDefaults){ const v=$('lgTypeSel').value, info=EVT[v];
+  $('lgType').hidden=v!=='__new'; if(v==='__new') $('lgType').focus();
+  $('lgValue').placeholder=info?(info[1]||'not needed'):'optional'; $('lgValue').type=info&&info[2]?'number':'text'; $('lgValue').step='any';
+  $('lgValueL').textContent=info&&info[2]?'Value (°C)':'Value';
+  $('lgHint').textContent=info?info[0]+(v==='radiator_temp'||v==='hive_target'?' – applies from this date until the next one.':''):'';
+  if(setDefaults) $('lgApplies').querySelectorAll('input').forEach(c=>c.checked=!!info&&info[3].includes(c.value)); }
 // ---------- event log (repo events from the data, edits kept on this device until saved)
 const EV_LS='homeEnergyEvents', EV_COL={electricity:'#ffb347',gas:'#7aa2ff',heating:'#fb7185',water:'#38bdf8','':'#f4f1ea'};
 const evKey=e=>[e.date,e.event,e.value,e.note,(e.applies_to||[]).join(';')].join('|');
@@ -1085,22 +1176,23 @@ let lgEditing=null;
 function logView(){
   const list=evAll(), repoKeys=new Set(evRepo().map(evKey)), f=$('lgFilter').value;
   if(!$('lgDate').value) $('lgDate').value=new Date().toISOString().slice(0,10);
-  $('lgTypes').innerHTML=[...new Set(list.map(e=>e.event))].map(t=>`<option value="${esc(t)}">`).join('');
+  if(!$('lgTypeSel').options.length||lgEditing==null&&!$('lgTypeSel').value){ $('lgTypeSel').innerHTML=lgTypeOptions($('lgTypeSel').value); lgTypeChanged(false); }
   const shown=list.map((e,i)=>({e,i})).filter(({e})=>!f||!(e.applies_to||[]).length||(e.applies_to||[]).includes(f)).reverse();
   $('lgTbl').innerHTML=`<thead><tr><th>Date</th><th style="text-align:left">Event</th><th style="text-align:left">Value</th><th style="text-align:left">Note</th><th style="text-align:left">Relates to</th><th></th></tr></thead><tbody>`+
-    shown.map(({e,i})=>`<tr><td>${e.date}</td><td style="text-align:left">${esc(e.event)}</td><td style="text-align:left;white-space:normal">${esc(e.value)}</td><td class="sub" style="text-align:left;white-space:normal">${esc(e.note)}</td>
+    shown.map(({e,i})=>`<tr><td>${e.date}</td><td style="text-align:left" title="${esc(e.event)}">${esc(EVT[e.event]?EVT[e.event][0]:e.event)}</td><td style="text-align:left;white-space:normal">${esc(e.value)}</td><td class="sub" style="text-align:left;white-space:normal">${esc(e.note)}</td>
       <td style="text-align:left">${(e.applies_to||[]).length?(e.applies_to).map(a=>`<span class="rag n" style="border-color:${EV_COL[a]||'var(--line)'};color:${EV_COL[a]||'var(--muted)'}">${a}</span>`).join(' '):'<span class="sub">everything</span>'}
         ${repoKeys.has(evKey(e))?'':'<span class="est" style="color:var(--warn)">unsaved</span>'}</td>
       <td><div class="mvtools" style="justify-content:flex-end"><button data-ed="${i}">Edit</button><button data-del="${i}">✕</button></div></td></tr>`).join('')+'</tbody>';
   const dirty=evDirty(); $('lgDiscard').hidden=!dirty;
   $('lgMsg').innerHTML = dirty ? '<span style="color:var(--warn)">You have changes on this device that aren\'t in the repo yet.</span>' : `${list.length} events, all saved in the repo.`;
 }
-function lgForm(e){ $('lgDate').value=e?e.date:new Date().toISOString().slice(0,10); $('lgType').value=e?e.event:''; $('lgValue').value=e?e.value:''; $('lgNote').value=e?e.note:'';
+function lgForm(e){ $('lgDate').value=e?e.date:new Date().toISOString().slice(0,10); $('lgTypeSel').innerHTML=lgTypeOptions(e?e.event:''); $('lgType').value=''; lgTypeChanged(false);
+  $('lgValue').value=e?e.value:''; $('lgNote').value=e?e.note:'';
   $('lgApplies').querySelectorAll('input').forEach(c=>c.checked=!!e&&(e.applies_to||[]).includes(c.value));
   $('lgAdd').textContent=e?'Save changes':'Add event'; $('lgCancel').hidden=!e; $('lgFormTitle').textContent=e?'Edit event':'Add an event'; $('lgErr').textContent=''; }
 document.addEventListener('click',async ev=>{
   const t=ev.target;
-  if(t.id==='lgAdd'){ const e={date:$('lgDate').value,event:$('lgType').value.trim().toLowerCase().replace(/\s+/g,'_'),value:$('lgValue').value.trim(),note:$('lgNote').value.trim(),
+  if(t.id==='lgAdd'){ const sel=$('lgTypeSel').value; const e={date:$('lgDate').value,event:(sel==='__new'?$('lgType').value:sel).trim().toLowerCase().replace(/\s+/g,'_'),value:$('lgValue').value.trim(),note:$('lgNote').value.trim(),
       applies_to:[...$('lgApplies').querySelectorAll('input:checked')].map(c=>c.value)};
     if(!e.date||!e.event){ $('lgErr').textContent='Date and event type are needed.'; return; }
     const list=evAll(); if(lgEditing!=null) list[lgEditing]=e; else list.push(e); evSet(list); lgEditing=null; lgForm(null); logView(); return; }
@@ -1113,7 +1205,7 @@ document.addEventListener('click',async ev=>{
     if(D.repo) window.open(`https://github.com/${D.repo}/edit/main/heating_log.csv`,'_blank','noopener');
     $('lgMsg').innerHTML = ok ? 'Log copied. On GitHub: select all (Ctrl+A), paste (Ctrl+V), <b>Commit changes</b>. Then press "Discard unsaved changes" here after the next update.' : 'Couldn\'t copy automatically.'; }
 });
-document.addEventListener('change',e=>{ if(e.target.id==='lgFilter') logView(); });
+document.addEventListener('change',e=>{ if(e.target.id==='lgFilter') logView(); if(e.target.id==='lgTypeSel') lgTypeChanged(true); });
 // markers on charts: vertical dashed line + label at each event
 const evPlugin={id:'evmarks',
   afterEvent(chart,args){ const e=args.event; const nx=(e.type==='mousemove')?e.x:null; if(chart._evX!==nx){ chart._evX=nx; args.changed=true; } },
@@ -1348,12 +1440,12 @@ async function fetchBlob(){
   return r.json();
 }
 let KEY = null, lastGenerated = null;
-function opened(d){ D=d; lastGenerated=d.generated; $('lock').hidden=true; freshness(D); show(S.view); }
+function opened(d){ D=d; applyNorm(); lastGenerated=d.generated; $('lock').hidden=true; freshness(D); show(S.view); }
 async function load(){
   if(!KEY) return;
   try{
     const d = await decryptWith(KEY.key, await fetchBlob());
-    if(d.generated!==lastGenerated){ D=d; lastGenerated=d.generated; freshness(D); render(S.view); }
+    if(d.generated!==lastGenerated){ D=d; applyNorm(); lastGenerated=d.generated; freshness(D); render(S.view); }
   }catch(e){ console.warn('reload failed', e); }
 }
 async function unlock(pw, remember){
