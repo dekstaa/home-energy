@@ -66,6 +66,7 @@ def main():
     con = energy.connect()
     print(f"[{datetime.now():%Y-%m-%d %H:%M}] update starting")
     octopus_fetch.fetch_weather(con, cfg)
+    weather_ok = bool(energy.last_weather_day(con))
     try:
         meta = octopus_fetch.fetch_all(cfg, con)
         ok = True
@@ -95,7 +96,9 @@ def main():
     print(f"  wrote {args.out} ({len(payload)//1024} KB data, days: {n})")
     # If Octopus could not be read, fail the run: GitHub emails you, and the deploy step is
     # skipped so the last good dashboard stays up instead of an empty one.
-    return 0 if ok else 1
+    if not weather_ok:
+        print("  weather missing: not publishing, the last good dashboard stays up")
+    return 0 if (ok and weather_ok) else 1
 
 
 if __name__ == "__main__":

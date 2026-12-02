@@ -19,9 +19,16 @@ ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
 RECENT = "https://api.open-meteo.com/v1/forecast"
 
 
-def _get(url, params):
-    with urllib.request.urlopen(url + "?" + urllib.parse.urlencode(params), timeout=60) as r:
-        return json.loads(r.read().decode("utf-8"))
+def _get(url, params, tries=4):
+    import time
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(url + "?" + urllib.parse.urlencode(params), timeout=60) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(10 * (attempt + 1))
 
 
 def fetch(cfg, start, end):

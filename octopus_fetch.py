@@ -27,7 +27,9 @@ TIMEOUT = 60
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, msg, status=None, new_url=None):
+        super().__init__(msg)
+        self.status, self.new_url = status, new_url
 
 
 def safe(e):
@@ -37,15 +39,33 @@ def safe(e):
     return re.sub(r"\b(?=[A-Z0-9]*\d)[A-Z0-9]{6,}\b", "<id>", msg)  # MPAN/MPRN/serials
 
 
-def _request(url, headers=None):
-    req = urllib.request.Request(url, headers=headers or {})
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        raise ApiError(f"HTTP {e.code} for {url.split('?')[0]}: {e.read().decode('utf-8', 'replace')[:300]}")
-    except urllib.error.URLError as e:
-        raise ApiError(f"Cannot reach {url.split('?')[0]}: {e.reason}")
+def _request(url, headers=None, tries=3):
+    """GET JSON. Retries network blips, and follows Octopus's DOMAIN_MIGRATED (HTTP 410) redirect."""
+    import time
+    last = None
+    for attempt in range(tries):
+        req = urllib.request.Request(url, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")
+            new_url = None
+            try:
+                for err in json.loads(body).get("errors") or []:
+                    new_url = new_url or (err.get("extensions") or {}).get("newUrl")
+            except ValueError:
+                pass
+            if e.code >= 500 and attempt < tries - 1:
+                last = ApiError(f"HTTP {e.code} for {url.split('?')[0]}", e.code)
+                time.sleep(5 * (attempt + 1))
+                continue
+            raise ApiError(f"HTTP {e.code} for {url.split('?')[0]}: {body[:300]}", e.code, new_url)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = ApiError(f"Cannot reach {url.split('?')[0]}: {getattr(e, 'reason', e)}")
+            if attempt < tries - 1:
+                time.sleep(5 * (attempt + 1))
+    raise last
 
 
 def _dt(s):
@@ -76,7 +96,18 @@ class Octopus:
             url += "?" + urllib.parse.urlencode(params)
         results = []
         while url:
-            page = _request(url, headers)
+            try:
+                page = _request(url, headers)
+            except ApiError as e:
+                if e.status != 410 or not e.new_url:
+                    raise
+                # Octopus moved the API: switch host for this and every later call
+                new = urllib.parse.urlsplit(e.new_url)
+                old = urllib.parse.urlsplit(url)
+                self.base = f"{new.scheme}://{new.netloc}"
+                print(f"  Octopus API moved to {new.netloc}; following")
+                url = urllib.parse.urlunsplit((new.scheme, new.netloc, new.path or old.path, new.query or old.query, ""))
+                page = _request(url, headers)
             if "results" not in page:
                 return page
             results.extend(page["results"])
@@ -224,6 +255,8 @@ def fetch_all(cfg, con):
                     if r["start"] not in best or r["kwh"] > best[r["start"]]["kwh"]:
                         best[r["start"]] = r
         rows = sorted(best.values(), key=lambda r: r["start"])
+        if not rows:
+            raise ApiError(f"no {fuel} readings came back (see the lines above)")
 
         if fuel == "gas":
             is_m3, why = _gas_is_m3(rows, cfg)
