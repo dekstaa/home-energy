@@ -18,5 +18,8 @@ date,event,value,note,applies_to
 2026-06-27,irrigation,daily 90 min,start date read from the water meter (first day of steady high use),water
 2026-07-15,lighting,kitchen auto lights on smart plug (scheduled),approximate - first Tapo month (Jul) is about half a month of use,electricity
 2026-10-05,irrigation,every 48h (possibly),date read from the water meter - confirm on the timer,water
+2026-10-08,additional_freezer,,,electricity
+2026-10-09,coffee_machine,,,
 2026-10-15,occupancy,partner around most days,"approximate - ""about 1.5-2 months ago""",
+2026-11-01,occupancy,partner living in house,,
 2026-12-01,lighting,outside hanging lights on smart plug (scheduled),first reading 1 Dec 15:00 - about 3 W,electricity
