@@ -367,6 +367,7 @@ input[type=checkbox]{accent-color:var(--accent)}
     <section class="view" data-view="mine">
       <div class="mvbar">
         <button class="cta" onclick="mvEdit(null)">+ New view</button>
+        <button onclick="mvAddExamples()" title="Adds any example views you don't already have">+ Examples</button>
         <button onclick="mvExport()">Download views</button>
         <label class="chk" style="border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer">Import views<input type="file" accept=".json" id="mvImport" hidden></label>
         <button onclick="mvSaveRepo()" title="Copies your views and opens views.json on GitHub so they appear on every device">Save to repo (all devices)</button>
@@ -809,7 +810,8 @@ let MV_KEYS={};
 function mvFields(){ const F=(D.series||{}).fields||[]; MV_KEYS=Object.fromEntries(F.map(f=>[f.key,f])); return F; }
 // ---------- my views: data shaping
 const isoWeek=d=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-((x.getUTCDay()+6)%7));return x.toISOString().slice(0,10);};
-function mvRows(v){
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], WDAY=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function mvBase(v){
   const F=mvFields(), R=(D.series||{}).rows||[];
   let rows=R.map(r=>{const o={day:r[0]};F.forEach((f,i)=>o[f.key]=r[i+1]);return o;});
   const last=rows.length?rows[rows.length-1].day:'', back=n=>new Date(new Date(last)-n*864e5).toISOString().slice(0,10);
@@ -817,21 +819,51 @@ function mvRows(v){
   const from=rg.preset==='custom'?rg.from:rg.preset==='30d'?back(30):rg.preset==='3m'?back(91):rg.preset==='12m'?back(365):'';
   const to=rg.preset==='custom'?rg.to:'';
   const fl=v.filter||{};
-  rows=rows.filter(r=>{ if(from&&r.day<from) return false; if(to&&r.day>to) return false;
+  return rows.filter(r=>{ if(from&&r.day<from) return false; if(to&&r.day>to) return false;
     const wd=new Date(r.day+'T12:00:00Z').getUTCDay(), mo=+r.day.slice(5,7);
     if(fl.days==='weekday'&&(wd===0||wd===6)) return false; if(fl.days==='weekend'&&!(wd===0||wd===6)) return false;
     if(fl.season==='heating'&&!(mo>=10||mo<=4)) return false; if(fl.season==='summer'&&(mo>=10||mo<=4)) return false;
     if(fl.below!=null&&fl.below!==''&&!(r.outdoor_t!=null&&r.outdoor_t<+fl.below)) return false;
     if(fl.above!=null&&fl.above!==''&&!(r.outdoor_t!=null&&r.outdoor_t>=+fl.above)) return false;
     return true; });
-  const agg=v.agg||'day'; if(agg==='day') return rows.map(r=>({...r,_k:r.day,_n:1}));
-  const B=new Map();
-  rows.forEach(r=>{const k=agg==='week'?isoWeek(r.day):r.day.slice(0,7); if(!B.has(k)) B.set(k,[]); B.get(k).push(r);});
+}
+function mvAgg(rows, keyFn, allMean){
+  const F=mvFields(), B=new Map();
+  rows.forEach(r=>{const k=keyFn(r); if(!B.has(k)) B.set(k,[]); B.get(k).push(r);});
   return [...B.entries()].map(([k,rs])=>{ const o={_k:k,_n:rs.length,day:rs[0].day};
     F.forEach(f=>{ const vals=rs.map(r=>r[f.key]).filter(x=>x!=null);
-      o[f.key]=!vals.length?null:f.agg==='sum'?vals.reduce((a,b)=>a+b,0):f.agg==='mean'?vals.reduce((a,b)=>a+b,0)/vals.length:vals[vals.length-1]; });
+      o[f.key]=!vals.length?null:(f.agg==='sum'&&!allMean)?vals.reduce((a,b)=>a+b,0):f.agg==='last'?vals[vals.length-1]:vals.reduce((a,b)=>a+b,0)/vals.length; });
     return o; });
 }
+// Returns {groups:[{name,rows}], keys, label(k)}; rows carry _k (x position) and the fields
+function mvData(v){
+  const base=mvBase(v), agg=v.agg||'day', ov=v.overlay||'none';
+  const hy=d=>{const y=+d.slice(0,4),m=+d.slice(5,7);return m>=7?y:y-1;};
+  const gname=d=>ov==='year'?d.slice(0,4):ov==='heating_year'?`${hy(d)}/${String((hy(d)+1)%100).padStart(2,'0')}`:'';
+  const G=new Map(); base.forEach(r=>{const g=gname(r.day); if(!G.has(g)) G.set(g,[]); G.get(g).push(r);});
+  const startOf=d=>ov==='heating_year'?`${hy(d)}-07-01`:`${d.slice(0,4)}-01-01`;
+  const dayIdx=d=>Math.round((new Date(d)-new Date(startOf(d)))/864e5);
+  let keyFn, order=k=>k, label;
+  if(agg==='hour'){ keyFn=null; label=k=>`${String(Math.floor(k/2)).padStart(2,'0')}:${k%2?'30':'00'}`; order=k=>+k; }
+  else if(agg==='weekday'){ keyFn=r=>(new Date(r.day+'T12:00:00Z').getUTCDay()+6)%7; label=k=>WDAY[k]; order=k=>+k; }
+  else if(ov==='none'){ keyFn=agg==='week'?r=>isoWeek(r.day):agg==='month'?r=>r.day.slice(0,7):r=>r.day; label=k=>mvLabel(k,agg); }
+  else if(agg==='month'){ keyFn=r=>+r.day.slice(5,7); order=k=>ov==='heating_year'?(k+5)%12:k; label=k=>MON[k-1]; }
+  else if(agg==='week'){ keyFn=r=>Math.floor(dayIdx(r.day)/7); order=k=>+k; label=k=>{const d=new Date(new Date(ov==='heating_year'?'2001-07-01':'2001-01-01').getTime()+k*7*864e5);return 'wk '+(k+1)+' ('+d.getUTCDate()+' '+MON[d.getUTCMonth()]+')';}; }
+  else { keyFn=r=>dayIdx(r.day); order=k=>+k; label=k=>{const d=new Date(new Date(ov==='heating_year'?'2001-07-01':'2001-01-01').getTime()+k*864e5);return d.getUTCDate()+' '+MON[d.getUTCMonth()];}; }
+  const HH=(D.series||{}).hh||{}, hmap={}; Object.entries(HH).forEach(([fk,arr])=>{hmap[fk]=new Map(arr.map(a=>[a[0],a.slice(1)]));});
+  const groups=[...G.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([name,rs])=>{
+    let rows;
+    if(agg==='hour'){ rows=[...Array(48).keys()].map(k=>{const o={_k:k,_n:0,day:rs[0].day};
+        ['elec','gas'].forEach(fk=>{const m=hmap[fk]; if(!m) return; const vals=rs.map(r=>m.get(r.day)).filter(Boolean).map(a=>a[k]); o[fk+'_kwh']=vals.length?vals.reduce((x,y)=>x+y,0)/vals.length:null; o._n=Math.max(o._n,vals.length);});
+        return o;}); }
+    else if(agg==='day'&&ov==='none') rows=rs.map(r=>({...r,_k:r.day,_n:1}));
+    else rows=mvAgg(rs,keyFn,agg==='weekday');
+    rows.sort((a,b)=>order(a._k)-order(b._k)||String(a._k).localeCompare(String(b._k)));
+    return {name,rows}; });
+  const keys=[...new Set(groups.flatMap(g=>g.rows.map(r=>r._k)))].sort((a,b)=>order(a)-order(b)||String(a).localeCompare(String(b)));
+  return {groups,keys,label};
+}
+function mvRows(v){ return mvData(v).groups.flatMap(g=>g.rows.map(r=>({...r,_g:g.name}))); }
 const mvLabel=(k,agg)=>agg==='month'?monthLabel(k):agg==='week'?'w/c '+new Date(k).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit'}):new Date(k).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit'});
 const MV_PAL=['#ffb347','#7aa2ff','#5eead4','#fb7185','#c084fc','#a3e635','#38bdf8','#facc15'];
 function mvUnit(expr){ const f=MV_KEYS[expr.trim()]; return f?f.unit:''; }
@@ -840,46 +872,57 @@ function linfit(pts){ const n=pts.length; if(n<3) return null; const mx=pts.redu
   const a=sxy/sxx; return {a, b:my-a*mx, r:sxy/Math.sqrt(sxx*syy), n}; }
 // ---------- my views: rendering one view into a card
 function mvRender(v, host){
-  const rows=mvRows(v); const out={stats:''};
-  const cv=host.querySelector('canvas'), id=cv.id;
+  const {groups,keys,label}=mvData(v); const rows=groups.flatMap(g=>g.rows.map(r=>({...r,_g:g.name})));
+  const cv=host.querySelector('canvas'), id=cv.id; let stats='';
+  const multi=groups.length>1, unitTxt=v.agg==='hour'?'half-hours':v.agg==='weekday'?'weekdays':v.agg==='day'?'days':v.agg==='week'?'weeks':'months';
+  host.querySelector('.chart').style.display=''; host.querySelector('.mvtable').style.display='none';
   if(v.type==='scatter'){
     const fx=mvParse(v.x||'outdoor_t'), fy=mvParse(v.y||'gas_kwh');
-    const grp=r=>{const c=v.colorBy; if(c==='month') return r._k.slice(0,7); if(c==='radiator') return r.radiator_c==null?'not logged':r.radiator_c+'°C';
+    const grp=r=>{const c=v.colorBy; if(c==='month') return String(r.day).slice(0,7); if(c==='radiator') return r.radiator_c==null?'not logged':r.radiator_c+'°C';
       if(c==='weekday') {const w=new Date(r.day+'T12:00:00Z').getUTCDay(); return (w===0||w===6)?'weekend':'weekday';}
-      if(c==='season'){const m=+r.day.slice(5,7);return (m>=10||m<=4)?'heating season':'summer';} if(c==='year') return r.day.slice(0,4); return 'all';};
-    const pts=rows.map(r=>({x:fx(r),y:fy(r),g:grp(r),k:r._k})).filter(p=>p.x!=null&&p.y!=null&&isFinite(p.x)&&isFinite(p.y));
-    const groups=[...new Set(pts.map(p=>p.g))]; const ds=groups.map((g,i)=>({label:g,data:pts.filter(p=>p.g===g),backgroundColor:MV_PAL[i%MV_PAL.length]+'cc',pointRadius:v.agg==='day'?3:5}));
+      if(c==='season'){const m=+String(r.day).slice(5,7);return (m>=10||m<=4)?'heating season':'summer';} if(c==='year') return String(r.day).slice(0,4);
+      return multi?r._g:'all';};
+    const pts=rows.map(r=>({x:fx(r),y:fy(r),g:grp(r),k:multi?`${r._g} · ${label(r._k)}`:label(r._k)})).filter(p=>p.x!=null&&p.y!=null&&isFinite(p.x)&&isFinite(p.y));
+    const gs=[...new Set(pts.map(p=>p.g))]; const ds=gs.map((g,i)=>({label:g,data:pts.filter(p=>p.g===g),backgroundColor:MV_PAL[i%MV_PAL.length]+'cc',pointRadius:v.agg==='day'?3:5}));
     const fit=linfit(pts);
     if(fit&&v.fit!==false){ const xs=pts.map(p=>p.x), x0=Math.min(...xs), x1=Math.max(...xs); ds.unshift({type:'line',label:'Best fit',data:[{x:x0,y:fit.a*x0+fit.b},{x:x1,y:fit.a*x1+fit.b}],borderColor:css('--white'),borderDash:[5,4],borderWidth:1.5,pointRadius:0,parsing:false}); }
     const o=baseOpts(''); o.interaction={mode:'nearest',intersect:true};
     o.scales.x={type:'linear',grid:{color:css('--line')},ticks:{color:css('--muted')},title:{display:true,text:(v.xLabel||v.x)+(mvUnit(v.x)?' ('+mvUnit(v.x)+')':''),color:css('--muted')}};
     o.scales.y.beginAtZero=false; o.scales.y.title={display:true,text:(v.yLabel||v.y)+(mvUnit(v.y)?' ('+mvUnit(v.y)+')':''),color:css('--muted')};
-    o.plugins.legend={display:groups.length>1,labels:{color:css('--muted'),filter:i=>i.text!=='Best fit'}};
-    o.plugins.tooltip.callbacks={label:c=>c.raw.k?`${mvLabel(c.raw.k,v.agg)}: ${fmt(c.raw.x,2)}, ${fmt(c.raw.y,2)}`:'Best fit'};
+    o.plugins.legend={display:gs.length>1,labels:{color:css('--muted'),filter:i=>i.text!=='Best fit'}};
+    o.plugins.tooltip.callbacks={label:c=>c.raw.k?`${c.raw.k}: ${fmt(c.raw.x,2)}, ${fmt(c.raw.y,2)}`:'Best fit'};
     draw(id,{type:'scatter',data:{datasets:ds},options:o});
-    out.stats = `<span>points <b>${pts.length}</b></span>`+(fit?`<span>correlation r <b>${fmt(fit.r,2)}</b></span><span>R² <b>${fmt(fit.r*fit.r,2)}</b></span><span>slope <b>${fmt(fit.a,3)}</b></span><span>intercept <b>${fmt(fit.b,2)}</b></span>`:'');
+    stats=`<span>points <b>${pts.length}</b></span>`+(fit?`<span>correlation r <b>${fmt(fit.r,2)}</b></span><span>R² <b>${fmt(fit.r*fit.r,2)}</b></span><span>slope <b>${fmt(fit.a,3)}</b></span><span>intercept <b>${fmt(fit.b,2)}</b></span>`:'');
   } else {
     const S=(v.series||[]).map((s,i)=>({...s,f:mvParse(s.expr),col:s.color||MV_PAL[i%MV_PAL.length]}));
-    const labels=rows.map(r=>mvLabel(r._k,v.agg));
+    // one dataset per series per group (year)
+    const sets=[]; S.forEach((s,si)=>groups.forEach((g,gi)=>{ const m=new Map(g.rows.map(r=>[String(r._k),r]));
+      sets.push({s,si,g,gi,name:multi?`${s.label||s.expr} · ${g.name}`:(s.label||s.expr),col:multi?(S.length>1&&si>0?MV_PAL[(gi+3)%MV_PAL.length]:MV_PAL[gi%MV_PAL.length]):s.col,
+        vals:keys.map(k=>{const r=m.get(String(k));return r?s.f(r):null;})}); }));
+    const labels=keys.map(k=>label(k));
     if(v.type==='table'){
       host.querySelector('.chart').style.display='none'; const tw=host.querySelector('.mvtable'); tw.style.display='';
-      tw.innerHTML=`<table><thead><tr><th>${v.agg==='day'?'Day':v.agg==='week'?'Week':'Month'}</th>${S.map(s=>`<th>${esc(s.label||s.expr)}</th>`).join('')}</tr></thead><tbody>`+
-        [...rows].reverse().map(r=>`<tr><td>${labels[rows.indexOf(r)]}</td>${S.map(s=>`<td>${fmt(s.f(r),2)}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
+      tw.innerHTML=`<table><thead><tr><th></th>${sets.map(d=>`<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>`+
+        keys.map((k,i)=>`<tr><td>${labels[i]}</td>${sets.map(d=>`<td>${fmt(d.vals[i],2)}</td>`).join('')}</tr>`).reverse().join('')+'</tbody></table>';
     } else {
       const o=baseOpts(''); const right=S.some(s=>s.axis==='y2');
       if(right) o.scales.y2={position:'right',beginAtZero:!!v.zero,grid:{display:false},ticks:{color:css('--muted')}};
       o.scales.y.beginAtZero=v.zero!==false;
-      if(v.stacked){ o.scales.x.stacked=true; o.scales.y.stacked=true; }
+      if(v.stacked&&!multi){ o.scales.x.stacked=true; o.scales.y.stacked=true; }
+      o.plugins.legend={display:multi,labels:{color:css('--muted'),boxWidth:12}};
       o.plugins.tooltip.callbacks.label=c=>`${c.dataset.label}: ${fmt(c.parsed.y,2)}${c.dataset._u?' '+c.dataset._u:''}`;
-      draw(id,{type:'bar',data:{labels,datasets:S.map(s=>({type:s.type==='line'?'line':'bar',label:s.label||s.expr,_u:mvUnit(s.expr),data:rows.map(r=>s.f(r)),
-        yAxisID:s.axis==='y2'?'y2':'y',borderColor:s.col,backgroundColor:s.type==='line'?s.col:s.col+'dd',borderWidth:s.type==='line'?2:0,pointRadius:s.type==='line'&&rows.length<60?2:0,tension:.2,spanGaps:true,
-        stack:v.stacked&&s.type!=='line'?'s':undefined,barPercentage:rows.length>60?1:.85,categoryPercentage:rows.length>60?1:.85}))},options:o});
+      const n=keys.length;
+      draw(id,{type:'bar',data:{labels,datasets:sets.map(d=>{const line=d.s.type==='line'||(multi&&d.s.type!=='bar_force');
+        return {type:line?'line':'bar',label:d.name,_u:mvUnit(d.s.expr),data:d.vals,yAxisID:d.s.axis==='y2'?'y2':'y',borderColor:d.col,backgroundColor:line?d.col:d.col+'dd',
+          borderWidth:line?2:0,borderDash:multi&&d.si>0?[6,3]:undefined,pointRadius:line&&n<60?2:0,tension:.2,spanGaps:true,
+          stack:v.stacked&&!multi&&!line?'s':undefined,barPercentage:n>60?1:.85,categoryPercentage:n>60?1:.85};})},options:o});
     }
-    out.stats=S.map(s=>{const vals=rows.map(r=>s.f(r)).filter(x=>x!=null&&isFinite(x)); if(!vals.length) return `<span>${esc(s.label||s.expr)}: no data</span>`;
-      const tot=vals.reduce((a,b)=>a+b,0), u=mvUnit(s.expr); const sumable=MV_KEYS[s.expr.trim()]?MV_KEYS[s.expr.trim()].agg==='sum':false;
-      const U=(x,d)=>u==='£'?'£'+fmt(x,d):fmt(x,d)+(u&&u!=='£'?' '+u:''); return `<span><i class="sw" style="background:${s.col}"></i>${esc(s.label||s.expr)}: ${sumable?`total <b>${U(tot,u==='£'?0:1)}</b> · `:''}avg <b>${U(tot/vals.length,2)}</b> · min <b>${U(Math.min(...vals),2)}</b> · max <b>${U(Math.max(...vals),2)}</b></span>`;}).join('');
+    stats=sets.map(d=>{const vals=d.vals.filter(x=>x!=null&&isFinite(x)); if(!vals.length) return `<span>${esc(d.name)}: no data</span>`;
+      const u=mvUnit(d.s.expr), tot=vals.reduce((a,b)=>a+b,0), sumable=(MV_KEYS[d.s.expr.trim()]||{}).agg==='sum'&&!['hour','weekday'].includes(v.agg);
+      const U=(x,dd)=>u==='£'?'£'+fmt(x,dd):fmt(x,dd)+(u&&u!=='£'?' '+u:'');
+      return `<span><i class="sw" style="background:${d.col}"></i>${esc(d.name)}: ${sumable?`total <b>${U(tot,u==='£'?0:1)}</b> · `:''}avg <b>${U(tot/vals.length,2)}</b> · max <b>${U(Math.max(...vals),2)}</b></span>`;}).join('');
   }
-  host.querySelector('.mvstats').innerHTML=out.stats+`<span>${rows.length} ${v.agg==='day'?'days':v.agg==='week'?'weeks':'months'}</span>`;
+  host.querySelector('.mvstats').innerHTML=stats+`<span>${keys.length} ${unitTxt}${multi?` × ${groups.length} periods`:''}</span>`+(v.agg==='hour'?'<span>kWh per half hour, averaged over the days chosen</span>':'');
   host._rows=rows;
 }
 // ---------- my views: storage
@@ -889,10 +932,13 @@ function mvDefaults(){ return [
   {id:'d1',name:'All utility costs by month',type:'time',agg:'month',range:{preset:'all'},stacked:true,series:[{expr:'elec_cost',label:'Electricity',type:'bar'},{expr:'gas_cost',label:'Gas',type:'bar'},{expr:'water_cost',label:'Water',type:'bar'},{expr:'elec_cost + gas_cost + water_cost',label:'Total',type:'line'}]},
   {id:'d2',name:'Heating gas vs outdoor, weekly',type:'scatter',agg:'week',range:{preset:'all'},x:'outdoor_t',y:'heating_kwh / 7',xLabel:'Outdoor °C',yLabel:'Heating gas kWh/day',colorBy:'radiator',fit:true},
   {id:'d3',name:'Gas per degree of indoor-outdoor difference',type:'time',agg:'week',range:{preset:'all'},filter:{season:'heating'},series:[{expr:'heating_kwh / 7 / (indoor_t - outdoor_t)',label:'kWh per °C per day',type:'line'},{expr:'radiator_c',label:'Radiator setting',type:'line',axis:'y2'}]},
+  {id:'d5',name:'Gas by month, heating seasons compared',type:'time',agg:'month',overlay:'heating_year',range:{preset:'all'},series:[{expr:'gas_kwh',label:'Gas kWh',type:'line'}]},
+  {id:'d6',name:'Average day: gas, this winter vs last',type:'time',agg:'hour',overlay:'heating_year',range:{preset:'all'},filter:{season:'heating'},series:[{expr:'gas_kwh',label:'Gas',type:'line'}]},
   {id:'d4',name:'Evening peak vs overnight electricity',type:'time',agg:'week',range:{preset:'12m'},series:[{expr:'elec_peak_kwh',label:'16:00-19:00',type:'bar'},{expr:'elec_night_kwh',label:'00:00-07:00',type:'bar'}]},
 ];}
 function mvLoad(){ let local=null; try{ local=JSON.parse(localGet(MV_LS)||'null'); }catch(e){}
   MV = Array.isArray(local) ? local : (MV_REPO.length ? JSON.parse(JSON.stringify(MV_REPO)) : mvDefaults()); }
+function mvAddExamples(){ const have=new Set(MV.map(v=>v.id)); const add=mvDefaults().filter(v=>!have.has(v.id)); MV.push(...add); mvStore(); mineView(); $('mvMsg').textContent=add.length?`Added ${add.length} example view${add.length>1?'s':''} at the bottom.`:'You already have all the examples.'; }
 function mvStore(){ localSet(MV_LS, JSON.stringify(MV)); }
 async function mvLoadRepo(){ try{ const r=await fetch('views.json?'+Date.now(),{cache:'no-store'}); if(r.ok){ const j=await r.json(); if(Array.isArray(j)&&j.length) MV_REPO=j; } }catch(e){} }
 // ---------- my views: page
@@ -918,7 +964,7 @@ function mineView(){
 function mvCsv(v, rows){ const F=mvFields(); const keys=['_k',...F.map(f=>f.key)];
   const extra=(v.series||[]).filter(s=>!MV_KEYS[s.expr.trim()]).map(s=>({h:s.label||s.expr,f:mvParse(s.expr)}));
   if(v.type==='scatter') ['x','y'].forEach(k=>{ if(v[k]&&!MV_KEYS[v[k].trim()]) extra.push({h:v[k],f:mvParse(v[k])}); });
-  const csv=[[v.agg||'day',...F.map(f=>f.key),...extra.map(e=>'"'+e.h.replace(/"/g,"'")+'"')].join(',')].concat(rows.map(r=>[r._k,...F.map(f=>r[f.key]??''),...extra.map(e=>e.f(r)??'')].join(','))).join('\n');
+  const csv=[['period',v.agg||'day',...F.map(f=>f.key),...extra.map(e=>'"'+e.h.replace(/"/g,"'")+'"')].join(',')].concat(rows.map(r=>[r._g||'',r._k,...F.map(f=>r[f.key]??''),...extra.map(e=>e.f(r)??'')].join(','))).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=(v.name||'view').replace(/[^\w-]+/g,'_')+'.csv'; a.click(); }
 function mvExport(){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(MV,null,1)],{type:'application/json'})); a.download='views.json'; a.click(); }
 document.addEventListener('change',async e=>{ if(e.target.id!=='mvImport') return; const f=e.target.files[0]; if(!f) return;
@@ -931,7 +977,7 @@ async function mvSaveRepo(){
 // ---------- my views: editor
 function mvEdit(idv){
   mvFields();
-  const base = idv ? MV.find(v=>v.id===idv) : {id:Date.now().toString(36),name:'New view',type:'time',agg:'week',range:{preset:'12m'},filter:{},series:[{expr:'gas_kwh',label:'Gas',type:'bar'}],x:'outdoor_t',y:'gas_kwh',colorBy:'none',fit:true};
+  const base = idv ? MV.find(v=>v.id===idv) : {id:Date.now().toString(36),name:'New view',type:'time',agg:'week',range:{preset:'12m'},filter:{},series:[{expr:'gas_kwh',label:'',type:'bar'}],x:'outdoor_t',y:'gas_kwh',colorBy:'none',fit:true};
   const v=JSON.parse(JSON.stringify(base)); v.filter=v.filter||{}; v.range=v.range||{preset:'12m'}; v.series=v.series||[];
   const E=$('mvEditor'); E.hidden=false; window.scrollTo(0,0);
   const F=(D.series||{}).fields||[];
@@ -940,7 +986,8 @@ function mvEdit(idv){
   <div class="ed"><div>
     <div class="f"><label class="l">Name</label><input id="edName" value="${esc(v.name)}"></div>
     <div class="row2"><div class="f"><label class="l">Type</label><select id="edType">${opt(v.type,[['time','Time series'],['scatter','Scatter (X vs Y)'],['table','Table']])}</select></div>
-      <div class="f"><label class="l">Group by</label><select id="edAgg">${opt(v.agg,[['day','Day'],['week','Week'],['month','Month']])}</select></div></div>
+      <div class="f"><label class="l">Group by</label><select id="edAgg">${opt(v.agg,[['day','Day'],['week','Week'],['month','Month'],['weekday','Day of week (average)'],['hour','Time of day (average)']])}</select></div></div>
+    <div class="f"><label class="l">Compare</label><select id="edOv">${opt(v.overlay||'none',[['none','No – one continuous timeline'],['year','Calendar years on top of each other'],['heating_year','Heating seasons (Jul–Jun) on top of each other']])}</select></div>
     <div class="row2"><div class="f"><label class="l">Date range</label><select id="edRange">${opt(v.range.preset,[['30d','Last 30 days'],['3m','Last 3 months'],['12m','Last 12 months'],['all','All data'],['custom','Custom']])}</select></div>
       <div class="f"><label class="l">Days</label><select id="edDays">${opt(v.filter.days||'all',[['all','All days'],['weekday','Weekdays'],['weekend','Weekends']])}</select></div></div>
     <div class="row2" id="edCustom" style="${v.range.preset==='custom'?'':'display:none'}"><div class="f"><label class="l">From</label><input type="date" id="edFrom" value="${v.range.from||''}"></div><div class="f"><label class="l">To</label><input type="date" id="edTo" value="${v.range.to||''}"></div></div>
@@ -967,7 +1014,7 @@ function mvEdit(idv){
       <select data-p="type">${opt(s.type||'bar',[['bar','Bar'],['line','Line']])}</select><select data-p="axis">${opt(s.axis||'y',[['y','Left'],['y2','Right']])}</select>
       <input type="color" data-p="color" value="${s.color||MV_PAL[i%MV_PAL.length]}"><button data-del="${i}" title="Remove">✕</button></div>`).join(''); };
   srows();
-  const read=()=>{ v.name=$('edName').value; v.type=$('edType').value; v.agg=$('edAgg').value; v.range={preset:$('edRange').value,from:$('edFrom').value,to:$('edTo').value};
+  const read=()=>{ v.name=$('edName').value; v.type=$('edType').value; v.agg=$('edAgg').value; v.overlay=$('edOv').value; v.range={preset:$('edRange').value,from:$('edFrom').value,to:$('edTo').value};
     v.filter={days:$('edDays').value,season:$('edSeason').value,above:$('edAbove').value,below:$('edBelow').value};
     v.wide=$('edWide').checked; v.tall=$('edTall').checked; v.stacked=$('edStack').checked; v.fit=$('edFit').checked;
     v.x=$('edX').value; v.y=$('edY').value; v.xLabel=$('edXL').value; v.yLabel=$('edYL').value; v.colorBy=$('edCol').value;
