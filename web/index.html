@@ -184,7 +184,8 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="heating"><i>06</i>Heating</button>
       <button data-view="water"><i>07</i>Water</button>
       <button data-view="mine"><i>08</i>My views</button>
-      <button data-view="data"><i>09</i>Data</button>
+      <button data-view="log"><i>09</i>Log</button>
+      <button data-view="data"><i>10</i>Data</button>
     </nav>
     <div class="side-foot">
       <div class="fresh" id="fresh"></div>
@@ -377,6 +378,34 @@ input[type=checkbox]{accent-color:var(--accent)}
       <div class="mvgrid" id="mvGrid"></div>
     </section>
 
+    <!-- LOG -->
+    <section class="view" data-view="log">
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2 id="lgFormTitle">Add an event</h2><div class="sub">Anything that changed: settings, repairs, people, appliances, habits</div></div>
+        <div class="ed" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+          <div class="f"><label class="l">Date</label><input type="date" id="lgDate"></div>
+          <div class="f"><label class="l">Event type</label><input id="lgType" list="lgTypes" placeholder="e.g. irrigation, new_fridge"></div>
+          <div class="f"><label class="l">Value</label><input id="lgValue" placeholder="e.g. every 48h, 56, on"></div>
+          <div class="f" style="grid-column:span 2"><label class="l">Note</label><input id="lgNote" placeholder="anything"></div>
+        </div>
+        <div class="f" style="margin:4px 0 12px"><label class="l">Relates to (none ticked = everything)</label>
+          <div style="display:flex;gap:16px;flex-wrap:wrap" id="lgApplies">
+            <label class="chk"><input type="checkbox" value="electricity"> Electricity</label><label class="chk"><input type="checkbox" value="gas"> Gas</label>
+            <label class="chk"><input type="checkbox" value="heating"> Heating</label><label class="chk"><input type="checkbox" value="water"> Water</label></div></div>
+        <div class="controls"><button class="cta" id="lgAdd">Add event</button><button id="lgCancel" hidden>Cancel edit</button><span class="err" id="lgErr"></span></div>
+        <datalist id="lgTypes"></datalist>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h2>Events</h2><div class="controls">
+          <select id="lgFilter" style="font:inherit;font-size:12.5px;padding:6px 10px;background:#1d1926;border:1px solid var(--line);color:var(--ink);border-radius:999px">
+            <option value="">All</option><option value="electricity">Electricity</option><option value="gas">Gas</option><option value="heating">Heating</option><option value="water">Water</option></select>
+          <button class="cta" id="lgSave">Save to repo</button><button id="lgDiscard">Discard unsaved changes</button></div></div>
+        <p class="sub" id="lgMsg" style="margin:0 0 10px"></p>
+        <div class="tablewrap" style="max-height:none"><table id="lgTbl"></table></div>
+        <p class="sub" style="margin:10px 0 0">Events show on My views charts straight away (on this device). <b>Save to repo</b> copies the log and opens heating_log.csv on GitHub: select all, paste, Commit. After the next update (~1 min) every device has them, and the Heating and Water analysis uses them (e.g. radiator_temp, insulation, irrigation, moved_in).</p>
+      </div>
+    </section>
+
     <!-- 06 DATA -->
     <section class="view" data-view="data">
       <div class="row r-1-1">
@@ -423,7 +452,7 @@ const S = {
   tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
-const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', data:'Data'};
+const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', log:'Event log', data:'Data'};
 
 // ---------- helpers
 function baseOpts(unit, money){
@@ -910,9 +939,13 @@ function mvRender(v, host){
       o.scales.y.beginAtZero=v.zero!==false;
       if(v.stacked&&!multi){ o.scales.x.stacked=true; o.scales.y.stacked=true; }
       o.plugins.legend={display:multi,labels:{color:css('--muted'),boxWidth:12}};
-      o.plugins.tooltip.callbacks.label=c=>`${c.dataset.label}: ${fmt(c.parsed.y,2)}${c.dataset._u?' '+c.dataset._u:''}`;
+      o.plugins.tooltip.callbacks.label=c=>`${c.dataset.label}: ${c.dataset._u==='£'?'£'+fmt(c.parsed.y,2):fmt(c.parsed.y,2)+(c.dataset._u?' '+c.dataset._u:'')}`;
       const n=keys.length;
-      draw(id,{type:'bar',data:{labels,datasets:sets.map(d=>{const line=d.s.type==='line'||(multi&&d.s.type!=='bar_force');
+      const evs=(v.overlay&&v.overlay!=='none')||['hour','weekday'].includes(v.agg)?[]:evForView(v);
+      const bucket=d=>v.agg==='week'?isoWeek(d):v.agg==='month'?d.slice(0,7):d;
+      o.plugins.evmarks={items:evs.map(e=>({i:keys.indexOf(bucket(e.date)),col:EV_COL[(e.applies_to||[])[0]||'']||'#f4f1ea',label:e.event+(e.value?': '+e.value:''),full:`${e.date}  ${e.event}${e.value?': '+e.value:''}${e.note?' — '+e.note:''}`})).filter(x=>x.i>=0)};
+      host._evs=evs.filter(e=>keys.includes(bucket(e.date)));
+      draw(id,{type:'bar',plugins:[evPlugin],data:{labels,datasets:sets.map(d=>{const line=d.s.type==='line'||(multi&&d.s.type!=='bar_force');
         return {type:line?'line':'bar',label:d.name,_u:mvUnit(d.s.expr),data:d.vals,yAxisID:d.s.axis==='y2'?'y2':'y',borderColor:d.col,backgroundColor:line?d.col:d.col+'dd',
           borderWidth:line?2:0,borderDash:multi&&d.si>0?[6,3]:undefined,pointRadius:line&&n<60?2:0,tension:.2,spanGaps:true,
           stack:v.stacked&&!multi&&!line?'s':undefined,barPercentage:n>60?1:.85,categoryPercentage:n>60?1:.85};})},options:o});
@@ -922,6 +955,8 @@ function mvRender(v, host){
       const U=(x,dd)=>u==='£'?'£'+fmt(x,dd):fmt(x,dd)+(u&&u!=='£'?' '+u:'');
       return `<span><i class="sw" style="background:${d.col}"></i>${esc(d.name)}: ${sumable?`total <b>${U(tot,u==='£'?0:1)}</b> · `:''}avg <b>${U(tot/vals.length,2)}</b> · max <b>${U(Math.max(...vals),2)}</b></span>`;}).join('');
   }
+  if(host._evs&&host._evs.length) stats+=`<span>events: ${host._evs.map(e=>`<b style="color:${EV_COL[(e.applies_to||[])[0]||'']}">${e.date.slice(5)} ${esc(e.event)}</b>`).join(' · ')}</span>`;
+  host._evs=null;
   host.querySelector('.mvstats').innerHTML=stats+`<span>${keys.length} ${unitTxt}${multi?` × ${groups.length} periods`:''}</span>`+(v.agg==='hour'?'<span>kWh per half hour, averaged over the days chosen</span>':'');
   host._rows=rows;
 }
@@ -995,6 +1030,7 @@ function mvEdit(idv){
       <div class="f"><label class="l">Outdoor temp (°C)</label><div class="row2"><input id="edAbove" placeholder="≥ min" value="${v.filter.above??''}"><input id="edBelow" placeholder="< max" value="${v.filter.below??''}"></div></div></div>
     <div class="f" style="flex-direction:row;gap:16px;flex-wrap:wrap">
       <label class="chk"><input type="checkbox" id="edWide"${v.wide?' checked':''}> Full width</label><label class="chk"><input type="checkbox" id="edTall"${v.tall?' checked':''}> Tall</label>
+      <label class="chk">Events <select id="edEv" style="margin-left:6px">${opt(v.events||'auto',[['auto','related to this chart'],['all','all'],['none','none']])}</select></label>
       <label class="chk" id="edStackW"><input type="checkbox" id="edStack"${v.stacked?' checked':''}> Stack bars</label><label class="chk" id="edFitW"><input type="checkbox" id="edFit"${v.fit!==false?' checked':''}> Best-fit line</label></div>
     <div class="label" style="margin-top:6px">Fields (click to insert) · formulas: + − × ÷ ( ) ^ min() max() abs() round() sqrt()</div>
     <div class="fref">${F.map(f=>`<div><code data-k="${f.key}">${f.key}</code> ${esc(f.label)} (${f.unit}, ${f.agg==='sum'?'summed':f.agg==='mean'?'averaged':'last'})</div>`).join('')}</div>
@@ -1016,7 +1052,7 @@ function mvEdit(idv){
   srows();
   const read=()=>{ v.name=$('edName').value; v.type=$('edType').value; v.agg=$('edAgg').value; v.overlay=$('edOv').value; v.range={preset:$('edRange').value,from:$('edFrom').value,to:$('edTo').value};
     v.filter={days:$('edDays').value,season:$('edSeason').value,above:$('edAbove').value,below:$('edBelow').value};
-    v.wide=$('edWide').checked; v.tall=$('edTall').checked; v.stacked=$('edStack').checked; v.fit=$('edFit').checked;
+    v.wide=$('edWide').checked; v.events=$('edEv').value; v.tall=$('edTall').checked; v.stacked=$('edStack').checked; v.fit=$('edFit').checked;
     v.x=$('edX').value; v.y=$('edY').value; v.xLabel=$('edXL').value; v.yLabel=$('edYL').value; v.colorBy=$('edCol').value;
     $('edSRows').querySelectorAll('.srow').forEach(r=>{ const s=v.series[+r.dataset.i]; r.querySelectorAll('[data-p]').forEach(el=>s[el.dataset.p]=el.value); });
     $('edScatter').style.display=v.type==='scatter'?'':'none'; $('edSeries').style.display=v.type==='scatter'?'none':''; $('edCustom').style.display=v.range.preset==='custom'?'':'none';
@@ -1034,6 +1070,72 @@ function mvEdit(idv){
   };
   preview();
 }
+
+// ---------- event log (repo events from the data, edits kept on this device until saved)
+const EV_LS='homeEnergyEvents', EV_COL={electricity:'#ffb347',gas:'#7aa2ff',heating:'#fb7185',water:'#38bdf8','':'#f4f1ea'};
+const evKey=e=>[e.date,e.event,e.value,e.note,(e.applies_to||[]).join(';')].join('|');
+function evRepo(){ return (D.events||[]).map(e=>({...e,applies_to:e.applies_to||[]})); }
+function evAll(){ try{ const l=JSON.parse(localGet(EV_LS)||'null'); if(Array.isArray(l)) return l; }catch(e){} return evRepo(); }
+function evSet(list){ list.sort((a,b)=>a.date.localeCompare(b.date)); localSet(EV_LS, JSON.stringify(list)); }
+function evDirty(){ const a=evAll().map(evKey).sort().join('\n'), b=evRepo().map(evKey).sort().join('\n'); return a!==b; }
+function evCsv(list){ const q=x=>{x=String(x??''); return /[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;};
+  return 'date,event,value,note,applies_to\n'+list.map(e=>[e.date,e.event,e.value,e.note,(e.applies_to||[]).join(';')].map(q).join(',')).join('\n')+'\n'; }
+let lgEditing=null;
+function logView(){
+  const list=evAll(), repoKeys=new Set(evRepo().map(evKey)), f=$('lgFilter').value;
+  if(!$('lgDate').value) $('lgDate').value=new Date().toISOString().slice(0,10);
+  $('lgTypes').innerHTML=[...new Set(list.map(e=>e.event))].map(t=>`<option value="${esc(t)}">`).join('');
+  const shown=list.map((e,i)=>({e,i})).filter(({e})=>!f||!(e.applies_to||[]).length||(e.applies_to||[]).includes(f)).reverse();
+  $('lgTbl').innerHTML=`<thead><tr><th>Date</th><th style="text-align:left">Event</th><th style="text-align:left">Value</th><th style="text-align:left">Note</th><th style="text-align:left">Relates to</th><th></th></tr></thead><tbody>`+
+    shown.map(({e,i})=>`<tr><td>${e.date}</td><td style="text-align:left">${esc(e.event)}</td><td style="text-align:left;white-space:normal">${esc(e.value)}</td><td class="sub" style="text-align:left;white-space:normal">${esc(e.note)}</td>
+      <td style="text-align:left">${(e.applies_to||[]).length?(e.applies_to).map(a=>`<span class="rag n" style="border-color:${EV_COL[a]||'var(--line)'};color:${EV_COL[a]||'var(--muted)'}">${a}</span>`).join(' '):'<span class="sub">everything</span>'}
+        ${repoKeys.has(evKey(e))?'':'<span class="est" style="color:var(--warn)">unsaved</span>'}</td>
+      <td><div class="mvtools" style="justify-content:flex-end"><button data-ed="${i}">Edit</button><button data-del="${i}">✕</button></div></td></tr>`).join('')+'</tbody>';
+  const dirty=evDirty(); $('lgDiscard').hidden=!dirty;
+  $('lgMsg').innerHTML = dirty ? '<span style="color:var(--warn)">You have changes on this device that aren\'t in the repo yet.</span>' : `${list.length} events, all saved in the repo.`;
+}
+function lgForm(e){ $('lgDate').value=e?e.date:new Date().toISOString().slice(0,10); $('lgType').value=e?e.event:''; $('lgValue').value=e?e.value:''; $('lgNote').value=e?e.note:'';
+  $('lgApplies').querySelectorAll('input').forEach(c=>c.checked=!!e&&(e.applies_to||[]).includes(c.value));
+  $('lgAdd').textContent=e?'Save changes':'Add event'; $('lgCancel').hidden=!e; $('lgFormTitle').textContent=e?'Edit event':'Add an event'; $('lgErr').textContent=''; }
+document.addEventListener('click',async ev=>{
+  const t=ev.target;
+  if(t.id==='lgAdd'){ const e={date:$('lgDate').value,event:$('lgType').value.trim().toLowerCase().replace(/\s+/g,'_'),value:$('lgValue').value.trim(),note:$('lgNote').value.trim(),
+      applies_to:[...$('lgApplies').querySelectorAll('input:checked')].map(c=>c.value)};
+    if(!e.date||!e.event){ $('lgErr').textContent='Date and event type are needed.'; return; }
+    const list=evAll(); if(lgEditing!=null) list[lgEditing]=e; else list.push(e); evSet(list); lgEditing=null; lgForm(null); logView(); return; }
+  if(t.id==='lgCancel'){ lgEditing=null; lgForm(null); return; }
+  if(t.dataset&&t.dataset.ed!=null&&t.closest('#lgTbl')){ lgEditing=+t.dataset.ed; lgForm(evAll()[lgEditing]); window.scrollTo(0,0); return; }
+  if(t.dataset&&t.dataset.del!=null&&t.closest('#lgTbl')){ if(!t.dataset.sure){ t.dataset.sure=1; t.textContent='Delete?'; setTimeout(()=>{delete t.dataset.sure; t.textContent='✕';},3000); return; }
+    const list=evAll(); list.splice(+t.dataset.del,1); evSet(list); logView(); return; }
+  if(t.id==='lgDiscard'){ localSet(EV_LS,''); logView(); return; }
+  if(t.id==='lgSave'){ const txt=evCsv(evAll()); let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){}
+    if(D.repo) window.open(`https://github.com/${D.repo}/edit/main/heating_log.csv`,'_blank','noopener');
+    $('lgMsg').innerHTML = ok ? 'Log copied. On GitHub: select all (Ctrl+A), paste (Ctrl+V), <b>Commit changes</b>. Then press "Discard unsaved changes" here after the next update.' : 'Couldn\'t copy automatically.'; }
+});
+document.addEventListener('change',e=>{ if(e.target.id==='lgFilter') logView(); });
+// markers on charts: vertical dashed line + label at each event
+const evPlugin={id:'evmarks',
+  afterEvent(chart,args){ const e=args.event; const nx=(e.type==='mousemove')?e.x:null; if(chart._evX!==nx){ chart._evX=nx; args.changed=true; } },
+  afterDatasetsDraw(chart,args,opts){ const items=opts&&opts.items; if(!items||!items.length) return;
+  const {ctx,chartArea:{top,bottom,left,right},scales:{x}}=chart; ctx.save(); ctx.font='10px "DM Mono", monospace'; ctx.textBaseline='top';
+  const pts=items.map(it=>({...it,px:x.getPixelForValue(it.i)})).filter(it=>it.px>=left&&it.px<=right);
+  let lastEnd=-1e9;
+  pts.forEach(it=>{ ctx.strokeStyle=it.col; ctx.globalAlpha=.7; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(it.px,top); ctx.lineTo(it.px,bottom); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha=1; ctx.fillStyle=it.col; ctx.beginPath(); ctx.moveTo(it.px-4,top); ctx.lineTo(it.px+4,top); ctx.lineTo(it.px,top+6); ctx.fill();
+    const lbl=it.label.slice(0,18), w=ctx.measureText(lbl).width;
+    if(it.px+3>lastEnd+8 && it.px+3+w<right){ ctx.fillText(lbl,it.px+3,top+8); lastEnd=it.px+3+w; } });
+  // hover: full text of events under the mouse
+  const hx=chart._evX; if(hx!=null){ const near=pts.filter(it=>Math.abs(it.px-hx)<=5); if(near.length){
+    const lines=near.map(it=>it.full); ctx.font='11px Poppins, sans-serif'; const w=Math.max(...lines.map(l=>ctx.measureText(l).width))+16, h=lines.length*16+10;
+    let bx=Math.min(near[0].px+8,right-w), by=top+22; ctx.fillStyle='rgba(21,18,28,.95)'; ctx.strokeStyle='rgba(255,255,255,.25)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.roundRect?ctx.roundRect(bx,by,w,h,8):ctx.rect(bx,by,w,h); ctx.fill(); ctx.stroke();
+    near.forEach((it,i)=>{ ctx.fillStyle=it.col; ctx.fillText(lines[i],bx+8,by+6+i*16); }); } }
+  ctx.restore(); }};
+const FIELD_UTIL=k=>/^elec/.test(k)?'electricity':/^water/.test(k)?'water':/^(heating|indoor|radiator|at_target)/.test(k)?'heating':/^gas/.test(k)?'gas':null;
+function evForView(v){ const mode=v.events||'auto'; if(mode==='none') return [];
+  const exprs=v.type==='scatter'?[v.x||'',v.y||'']:(v.series||[]).map(s=>s.expr||'');
+  const utils=new Set(); exprs.forEach(x=>(x.match(/[A-Za-z_][A-Za-z0-9_]*/g)||[]).forEach(k=>{const u=FIELD_UTIL(k); if(u){ utils.add(u); if(u==='heating') utils.add('gas'); if(u==='gas') utils.add('heating'); }}));
+  return evAll().filter(e=>mode==='all'||!(e.applies_to||[]).length||(e.applies_to||[]).some(a=>utils.has(a))); }
 
 // ---------- water
 function waterView(){
@@ -1218,7 +1320,7 @@ function downloadCsv(){
 function render(view){
   if(!D) return;
   try{
-    ({overview, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, mine:mineView, data:dataView})[view]();
+    ({overview, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, mine:mineView, log:logView, data:dataView})[view]();
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
