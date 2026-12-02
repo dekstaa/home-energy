@@ -1,0 +1,13 @@
+date,event,value,note
+2025-01-01,radiator_temp,52,setting before the first recorded change
+2025-09-15,pressure,->1.6,top up
+2025-10-26,thermostat,living room - outside wall knee level,
+2025-10-26,observation,"out 4-6C, in 18.5C max, target 20, radiator 52, boiler always on","at 8-10C out it reaches 20C max"
+2025-12-15,pressure,0.9->1.6,top up (0.23 bar/month)
+2025-12-15,radiator_temp,56,52 -> 56 for cold weather
+2026-01-08,thermostat,living room - near outside door hip level,
+2026-01-08,observation,"out 1-3C, target 20, radiator 56",
+2026-02-05,radiator_temp,60,56 -> 60
+2026-02-05,observation,"out 1-3C, target 20, radiator 60",
+2026-05-02,pressure,1.1->1.6,top up
+2026-06-01,radiator_temp,52,back to 52 - exact date unknown; any summer date gives the same result

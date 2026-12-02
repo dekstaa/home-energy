@@ -250,6 +250,11 @@ def build_summary(con, cfg, meta):
 
     import weather
     wx = weather.analyse(con, cfg, billing, month_rows)
+    import heating
+    try:
+        heat = heating.analyse(con, cfg)
+    except Exception as e:   # never let the heating analysis break the dashboard
+        heat = {"available": False, "error": str(e)}
 
     return {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -270,4 +275,5 @@ def build_summary(con, cfg, meta):
         "billing": {f: billing[f] for f in FUELS},
         "fetch_log": [dict(r) for r in con.execute("SELECT ts, job, ok, detail FROM fetch_log ORDER BY rowid DESC")],
         "weather": wx,
+        "heating": heat,
     }
