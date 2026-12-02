@@ -62,6 +62,36 @@ def setting_on(log, day):
     return cur
 
 
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def read_schedule(cfg):
+    if not cfg.has_section("hive_schedule"):
+        return None
+    sch = {}
+    for i, d in enumerate(DAYS):
+        items = []
+        for part in cfg.get("hive_schedule", d, fallback="").split(","):
+            if "@" in part:
+                hm, t = part.strip().split("@")
+                h, m = map(int, hm.split(":"))
+                items.append((h * 60 + m, float(t)))
+        sch[i] = sorted(items)
+    return sch if any(sch.values()) else None
+
+
+def target_at(sch, local_dt):
+    wd, mins = local_dt.weekday(), local_dt.hour * 60 + local_dt.minute
+    cur = [t for start, t in sch.get(wd, []) if start <= mins]
+    if cur:
+        return cur[-1]
+    for back in range(1, 8):
+        prev = sch.get((wd - back) % 7, [])
+        if prev:
+            return prev[-1][1]
+    return None
+
+
 def pressure_loss(log):
     out, prev = [], None   # prev = (date, pressure after top-up)
     for r in log:
@@ -124,15 +154,46 @@ def analyse(con, cfg):
     log = read_log()
     wood = {r["date"] for r in log if r["event"] == "wood_burner"}
     temps = {r["day"]: r["tmean"] for r in con.execute("SELECT day, tmean FROM weather WHERE tmean IS NOT NULL")}
+    indoor = {}
+    try:
+        for r in con.execute("SELECT local_day, AVG(temp) t, COUNT(*) n FROM indoor GROUP BY local_day"):
+            if r["n"] >= 40:
+                indoor[r["local_day"]] = r["t"]
+    except Exception:
+        pass
+    sch = read_schedule(cfg)
+    at_target = {}
+    if sch:
+        from datetime import datetime, timezone
+        tally = defaultdict(lambda: [0, 0, 0.0])
+        try:
+            for r in con.execute("SELECT ts, local_day, temp FROM indoor"):
+                loc = datetime.fromtimestamp(r["ts"], timezone.utc).astimezone(energy.LONDON)
+                tgt = target_at(sch, loc)
+                if tgt is None:
+                    continue
+                t = tally[r["local_day"]]
+                t[0] += 1
+                t[1] += 1 if r["temp"] >= tgt - 0.5 else 0
+                t[2] += max(0.0, tgt - r["temp"])
+        except Exception:
+            pass
+        at_target = {d: (v[1] / v[0], v[2] / v[0]) for d, v in tally.items() if v[0] >= 40}
     days = []
     for r in con.execute("SELECT local_day, SUM(kwh) kwh, COUNT(*) n FROM consumption WHERE fuel='gas' "
                          "GROUP BY local_day ORDER BY local_day"):
         if r["n"] >= 46 and r["local_day"] in temps:   # complete days (46/50 on clock-change days)
             days.append({"day": r["local_day"], "kwh": r["kwh"], "t": temps[r["local_day"]],
-                         "setting": setting_on(log, r["local_day"]), "wood": r["local_day"] in wood})
+                         "setting": setting_on(log, r["local_day"]), "wood": r["local_day"] in wood,
+                         "tin": indoor.get(r["local_day"]),
+                         "at_target": (at_target.get(r["local_day"]) or (None, None))[0],
+                         "short_c": (at_target.get(r["local_day"]) or (None, None))[1]})
     out = {"available": False, "log": log, "pressure": pressure_loss(log), "efficiency": ASSUMED_EFFICIENCY,
            "radiators": dict(cfg.items("radiators")) if cfg.has_section("radiators") else {},
            "house": dict(cfg.items("house")) if cfg.has_section("house") else {}}
+    moved = max((r["date"] for r in log if r["event"] == "moved_in"), default=None)
+    if moved:
+        days = [d for d in days if d["day"] >= moved]
     fit_days = [d for d in days if not d["wood"]]
     if len(fit_days) < 30:
         return out
@@ -175,7 +236,16 @@ def analyse(con, cfg):
         row = {"setting": st, "days": len(ds), "cold_days": len(cold), "spans": spans,
                "expected_factor": None if st is None else round(radiator_factor(st), 2),
                "ceiling_kwh": None, "ceiling_kw": None, "delivered_pct": None, "limited": None,
-               "at_0c": None, "cold_mean_t": None}
+               "at_0c": None, "cold_mean_t": None,
+               "cold_indoor": None, "cold_indoor_min": None}
+        att = [d["at_target"] for d in cold if d["at_target"] is not None]
+        sh = [d["short_c"] for d in cold if d["short_c"] is not None]
+        row["cold_at_target_pct"] = round(100 * sum(att) / len(att)) if att else None
+        row["cold_short_c"] = round(sum(sh) / len(sh), 2) if sh else None
+        cin = [d["tin"] for d in cold if d["tin"] is not None]
+        if cin:
+            row["cold_indoor"] = round(sum(cin) / len(cin), 1)
+            row["cold_indoor_min"] = round(min(cin), 1)
         if len(cold) >= 5 and s_house:
             heat = [d["kwh"] - base for d in cold]
             ratio = sorted(h / demand(d["t"]) for h, d in zip(heat, cold) if demand(d["t"]) > 0)
@@ -191,6 +261,41 @@ def analyse(con, cfg):
     for x in settings:
         x["measured_factor"] = round(x["ceiling_kwh"] / ref["ceiling_kwh"], 2) if ref and x["ceiling_kwh"] and x["limited"] else None
     s_main = None if not s_house else round(s_house, 3)
+    # With real indoor temperature: heating gas = a x (indoor - outdoor) + b on heating days.
+    # Works on radiator-limited days too, because the indoor temperature shows the shortfall.
+    # Fitted separately for each period between building changes (insulation etc.).
+    def fit(sub):
+        pts = [(d["tin"] - d["t"], d["kwh"] - base) for d in sub
+               if d["tin"] is not None and d["t"] < tbal - 1 and d["kwh"] - base > 0]
+        if len(pts) < 15:
+            return None
+        n = len(pts); mx = sum(x for x, _ in pts) / n; my = sum(y for _, y in pts) / n
+        sxx = sum((x - mx) ** 2 for x, _ in pts); sxy = sum((x - mx) * (y - my) for x, y in pts)
+        if sxx <= 0:
+            return None
+        a_ = sxy / sxx; b_ = my - a_ * mx
+        ss_tot = sum((y - my) ** 2 for _, y in pts); ss_res = sum((y - (a_ * x + b_)) ** 2 for x, y in pts)
+        return {"n": n, "kwh_per_k_day": round(a_, 3), "intercept_kwh": round(b_, 2),
+                "heat_loss_w_per_k": round(a_ * ASSUMED_EFFICIENCY * 1000 / 24),
+                "free_heat_kw": round(-b_ * ASSUMED_EFFICIENCY / 24, 2) if b_ < 0 else 0.0,
+                "free_heat_k": round(-b_ / a_, 1) if (b_ < 0 and a_ > 0) else 0.0,
+                "r2": round(1 - ss_res / ss_tot, 3) if ss_tot else None,
+                "points": [{"x": round(x, 2), "y": round(y, 1)} for x, y in pts]}
+
+    breaks = [r for r in log if r["event"] in ("insulation", "fabric", "draughtproofing", "glazing")]
+    edges = [None] + [r["date"] for r in breaks] + [None]
+    periods = []
+    for i in range(len(edges) - 1):
+        lo, hi = edges[i], edges[i + 1]
+        sub = [d for d in fit_days if (lo is None or d["day"] >= lo) and (hi is None or d["day"] < hi)]
+        f = fit(sub)
+        label = ("before " + breaks[0]["value"] if i == 0 else "after " + breaks[i - 1]["value"]) if breaks else "all"
+        periods.append({"from": lo or (sub[0]["day"] if sub else None), "to": hi, "label": label,
+                        "change": None if i == 0 else breaks[i - 1]["value"], "fit": f})
+    current = next((p["fit"] for p in reversed(periods) if p["fit"]), None)
+    out["indoor"] = {"days": len(indoor), "first": min(indoor) if indoor else None, "last": max(indoor) if indoor else None,
+                     "fit": current, "periods": periods}
+
     out.update({
         "available": True,
         "hot_water_kwh_day": round(base, 2), "warm_days": len(warm),
@@ -198,8 +303,11 @@ def analyse(con, cfg):
         "heat_loss_w_per_k": None if not s_main else round(s_main * ASSUMED_EFFICIENCY * 1000 / 24),
         "demand_kw_0c": None if not s_main else round(demand(0) * ASSUMED_EFFICIENCY / 24, 2),
         "settings": settings, "wood_days": len([d for d in days if d["wood"]]),
+        "schedule": {DAYS[k]: v for k, v in (sch or {}).items()},
         "model": {"room_c": ROOM_C, "flow_return_drop": FLOW_RETURN_DROP, "exp": RADIATOR_EXP, "cold_day_c": COLD_DAY_C},
-        "daily": [{"day": d["day"], "kwh": round(d["kwh"], 2), "t": round(d["t"], 1), "setting": d["setting"], "wood": d["wood"]}
+        "daily": [{"day": d["day"], "kwh": round(d["kwh"], 2), "t": round(d["t"], 1), "setting": d["setting"], "wood": d["wood"],
+                   "tin": None if d["tin"] is None else round(d["tin"], 1),
+                   "at_target": None if d["at_target"] is None else round(d["at_target"], 2)}
                   for d in days],
     })
     return out

@@ -76,6 +76,15 @@ def main():
         energy.log_fetch(con, "octopus", False, octopus_fetch.safe(e))
         meta, ok = {}, False
 
+    import hive_data
+    try:
+        n = hive_data.into_db(con)
+        print(f"  hive indoor: {n} readings" if n else "  hive indoor: none (no HIVE_DATA_KEY or no file)")
+        energy.log_fetch(con, "hive indoor", True, f"{n} readings")
+    except Exception as e:   # wrong key or corrupt file: carry on without indoor data
+        print(f"  hive indoor: could not decrypt ({type(e).__name__})")
+        energy.log_fetch(con, "hive indoor", False, type(e).__name__)
+
     meta["repo"] = os.environ.get("GITHUB_REPOSITORY")
     meta["schedule"] = schedule(cfg)
     summary = energy.build_summary(con, cfg, meta)
