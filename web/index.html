@@ -274,6 +274,11 @@ input[type=checkbox]{accent-color:var(--accent)}
         <div class="chart tall"><canvas id="cHtSig" role="img" aria-label="Daily gas use against outdoor temperature by radiator setting"></canvas></div>
         <p class="sub" id="htSigNote" style="margin:10px 0 0"></p>
       </div>
+      <div class="card" style="margin-bottom:14px" id="htTrueCard">
+        <div class="cardhead"><h2>True heat loss: heating gas vs indoor − outdoor</h2><div class="sub" id="htTrueSub"></div></div>
+        <div class="chart tall"><canvas id="cHtTrue" role="img" aria-label="Daily heating gas against indoor minus outdoor temperature"></canvas></div>
+        <p class="sub" id="htTrueNote" style="margin:10px 0 0"></p>
+      </div>
       <div class="card" style="margin-bottom:14px">
         <div class="cardhead"><h2>Radiator temperature settings compared</h2></div>
         <div class="tablewrap" style="max-height:none"><table id="htTbl"></table></div>
@@ -281,7 +286,7 @@ input[type=checkbox]{accent-color:var(--accent)}
       </div>
       <div class="card" style="margin-bottom:14px">
         <div class="cardhead"><h2>Timeline</h2>
-          <div class="legend" style="margin:0"><span><i class="sw" style="background:var(--gas)"></i>Gas kWh/day</span><span><i class="sw" style="background:#5eead4"></i>Outdoor °C</span><span><i class="sw" style="background:var(--white)"></i>Radiator setting °C</span><span><i class="sw" style="background:var(--red)"></i>Logged event</span></div></div>
+          <div class="legend" style="margin:0"><span><i class="sw" style="background:var(--gas)"></i>Gas kWh/day</span><span><i class="sw" style="background:#5eead4"></i>Outdoor °C</span><span><i class="sw" style="background:var(--elec)"></i>Indoor °C (Hive)</span><span><i class="sw" style="background:var(--white)"></i>Radiator setting °C</span><span><i class="sw" style="background:var(--red)"></i>Logged event</span></div></div>
         <div class="chart tall"><canvas id="cHtTime" role="img" aria-label="Daily gas, outdoor temperature and radiator setting over time"></canvas></div>
       </div>
       <div class="row r-1-1">
@@ -653,13 +658,15 @@ function heatingView(){
   const H = D.heating || {};
   if(!H.available){ $('htSub').textContent = H.error ? 'Heating analysis failed: '+H.error : 'Not enough complete days of gas and temperature data yet.'; return; }
   const gasP = ((D.tariffs||{}).gas||{}).unit_p;
+  const TF = (H.indoor||{}).fit;
   const hw = H.hot_water_kwh_day, press = (H.pressure||[]).slice(-1)[0];
   $('htSub').textContent = `${H.daily.length} complete days of gas. Hot water is the typical gas use on days above 16°C. Heat loss assumes ${Math.round(H.efficiency*100)}% boiler efficiency.`+(H.wood_days?` Wood-burner days are left out of the fits (${H.wood_days} logged).`:'');
   const card = (l,v,d='') => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="delta">${d}</div></div>`;
   $('htKpis').innerHTML =
     card('Hot water (combi)', fmt(hw,1)+' kWh/day', gasP? `≈ £${fmt(hw*gasP*30.4/100,0)}/month at ${fmt(gasP,2)}p/kWh`:'' ) +
     card('Heating starts below', fmt(H.balance_c,1)+'°C', '<span class="sub">outdoor daily average</span>') +
-    card('House heat loss', H.heat_loss_w_per_k? fmt(H.heat_loss_w_per_k,0)+' W/K':'–', H.demand_kw_0c? `<span class="sub">needs ≈ ${fmt(H.demand_kw_0c,1)} kW average at 0°C outside</span>`:'') +
+    (TF ? card('House heat loss', fmt(TF.heat_loss_w_per_k,0)+' W/K', `<span class="sub">measured with Hive indoor temp · 20°C in at 0°C out ≈ ${fmt(TF.heat_loss_w_per_k*20/1000,1)} kW</span>`)
+        : card('House heat loss', H.heat_loss_w_per_k? fmt(H.heat_loss_w_per_k,0)+' W/K':'–', H.demand_kw_0c? `<span class="sub">estimate · needs ≈ ${fmt(H.demand_kw_0c,1)} kW average at 0°C outside</span>`:'')) +
     card('System pressure loss', press? fmt(press.bar_per_month,2)+' bar/mo' : '–', press? `<span class="${press.bar_per_month>0.05?'up':'down'}">${press.bar_per_month>0.05?'leak or weeping valve likely':'ok'}</span> <span class="sub">${press.from} → ${press.to}</span>`:'<span class="sub">log top-ups as "pressure"</span>');
   // signature scatter
   const groups = {}; H.daily.forEach(d=>{ const k=d.setting==null?'n':d.setting; (groups[k]=groups[k]||[]).push(d); });
@@ -677,16 +684,40 @@ function heatingView(){
   $('htLegend').innerHTML = Object.keys(groups).map(k=>{const v=k==='n'?null:Number(k);return `<span><i class="sw" style="background:${setCol(v)}"></i>${setName(v)}</span>`}).join('')+
     `<span><i class="sw line"></i>House demand</span>`+(H.wood_days?`<span><i class="sw" style="border:1.5px solid var(--muted);background:transparent"></i>Wood burner day</span>`:'');
   $('htSigNote').textContent = 'Dots on the dashed line: the radiators kept up. Dots flattening below it on cold days: the boiler was running but the radiators could not put out enough heat at that temperature (solid line = that setting\'s ceiling).';
+  // true heat loss
+  $('htTrueCard').style.display = TF ? '' : 'none';
+  if(TF){
+    const PER=((H.indoor||{}).periods||[]).filter(p=>p.fit), PCOL=['#8b8794',css('--gas'),'#5eead4','#c084fc'];
+    const xmax=Math.max(20,...PER.flatMap(p=>p.fit.points.map(q=>q.x)));
+    const dsT=[];
+    PER.forEach((p,i)=>{ const f=p.fit, c=PER.length>1?PCOL[(i+(PER.length===2?0:1))%PCOL.length]:css('--gas');
+      const x0=Math.max(0,f.free_heat_k||0);
+      dsT.push({type:'line',label:`Fit: ${p.label}`,data:[{x:x0,y:Math.max(0,f.kwh_per_k_day*x0+f.intercept_kwh)},{x:xmax,y:f.kwh_per_k_day*xmax+f.intercept_kwh}],borderColor:c,borderDash:[5,4],borderWidth:2,pointRadius:0,parsing:false});
+      dsT.push({label:p.label,data:f.points,backgroundColor:c+'aa',pointRadius:3}); });
+    const op=baseOpts('kWh/day'); op.interaction={mode:'nearest',intersect:true};
+    op.scales.x={type:'linear',min:0,grid:{color:css('--line')},ticks:{color:css('--muted'),callback:v=>v+'°C'},title:{display:true,text:'Indoor (Hive) minus outdoor, daily average',color:css('--muted')}};
+    op.scales.y.title={display:true,text:'Heating gas kWh/day (hot water removed)',color:css('--muted')};
+    op.plugins.legend={display:PER.length>1,labels:{color:css('--muted'),filter:it=>!/^Fit/.test(it.text)}};
+    draw('cHtTrue',{type:'scatter',data:{datasets:dsT},options:op});
+    $('htTrueSub').textContent = PER.map(p=>`${p.label}: ${p.fit.n} days, R² ${fmt(p.fit.r2,2)}`).join(' · ');
+    let note = PER.map(p=>`${p.label[0].toUpperCase()+p.label.slice(1)}: ${fmt(p.fit.heat_loss_w_per_k,0)} W/K (${fmt(p.fit.kwh_per_k_day,1)} kWh/day per °C)`).join('. ')+'. ';
+    if(PER.length>=2){ const a=PER[PER.length-2].fit, b=PER[PER.length-1].fit, pc=(b.heat_loss_w_per_k/a.heat_loss_w_per_k-1)*100;
+      note += `Heat loss ${pc<0?'fell':'rose'} ${fmt(Math.abs(pc),0)}% after the ${PER[PER.length-1].change}: at 21°C inside and 5°C outside that's about ${fmt(Math.abs(a.kwh_per_k_day-b.kwh_per_k_day)*16,0)} kWh of gas a day ${pc<0?'saved':'extra'}${gasP?` (≈ £${fmt(Math.abs(a.kwh_per_k_day-b.kwh_per_k_day)*16*gasP/100,2)}/day)`:''}. `; }
+    note += `Assumes ${Math.round(H.efficiency*100)}% boiler efficiency. Hive's reading reflects the room it sits in, and it moved rooms during this period (see the log).`;
+    $('htTrueNote').textContent = note;
+  }
   // settings table
   const rows=(H.settings||[]).filter(x=>x.days);
-  $('htTbl').innerHTML = `<thead><tr><th>Setting</th><th style="text-align:left">Periods</th><th>Days</th><th>Cold days ≤${H.model.cold_day_c}°C</th><th>Busiest days</th><th>Delivered vs needed (cold)</th><th>Theory vs 52°C</th><th>Measured</th></tr></thead><tbody>`+
+  $('htTbl').innerHTML = `<thead><tr><th>Setting</th><th style="text-align:left">Periods</th><th>Days</th><th>Cold days ≤${H.model.cold_day_c}°C</th><th>Busiest days</th><th>Delivered vs needed (cold)</th><th>Indoor on cold days</th><th>Time at target (cold)</th><th>Theory vs 52°C</th><th>Measured</th></tr></thead><tbody>`+
     rows.map(x=>`<tr><td style="text-align:left"><i class="sw" style="background:${setCol(x.setting)}"></i>${setName(x.setting)}</td>
       <td class="sub" style="text-align:left">${x.spans.map(s=>`${monthLabel(s[0].slice(0,7))} – ${monthLabel(s[1].slice(0,7))}`).join('<br>')}</td><td>${x.days}</td>
       <td>${x.cold_days}${x.cold_mean_t!=null?` <span class="sub">avg ${fmt(x.cold_mean_t,1)}°C</span>`:''}</td>
       <td>${x.ceiling_kwh!=null?`${fmt(x.ceiling_kwh,0)} · ${fmt(x.ceiling_kw,1)} kW`:'<span class="sub">not enough cold days</span>'}</td>
       <td>${x.delivered_pct==null?'–':`<span class="${x.limited?'up':'down'}">${fmt(x.delivered_pct,0)}%</span> ${x.limited?'<span class="sub">radiator-limited</span>':'<span class="sub">kept up</span>'}`}</td>
+      <td>${x.cold_indoor!=null?`<span class="${x.cold_indoor<19.5?'up':'down'}">${fmt(x.cold_indoor,1)}°C</span> <span class="sub">low ${fmt(x.cold_indoor_min,1)}</span>`:'–'}</td>
+      <td>${x.cold_at_target_pct!=null?`<span class="${x.cold_at_target_pct<80?'up':'down'}">${fmt(x.cold_at_target_pct,0)}%</span> <span class="sub">avg ${fmt(x.cold_short_c,1)}°C short</span>`:'–'}</td>
       <td>${x.expected_factor!=null?'×'+fmt(x.expected_factor,2):'–'}</td><td>${x.measured_factor!=null?'×'+fmt(x.measured_factor,2):'–'}</td></tr>`).join('')+'</tbody>';
-  $('htTblNote').textContent = `"Theory" is how much more heat the radiators give out at that water temperature than at 52°C (output ∝ (mean water temp − ${H.model.room_c}°C)^${H.model.exp}, assuming a ${H.model.flow_return_drop}°C drop around the system). "Measured" compares the busiest-day ceilings once both are radiator-limited. kW = average heat delivered over the day, after boiler losses — far below the boiler's ~28 kW, so the radiators are the bottleneck, not the boiler.`;
+  $('htTblNote').textContent = `The 56→60°C change came the day after the living-room ceiling insulation, so the 60°C row also includes the insulation's effect. "Time at target" = share of half-hours within 0.5°C of the Hive schedule's target (current schedule applied to all history). "Theory" is how much more heat the radiators give out at that water temperature than at 52°C (output ∝ (mean water temp − ${H.model.room_c}°C)^${H.model.exp}, assuming a ${H.model.flow_return_drop}°C drop around the system). "Measured" compares the busiest-day ceilings once both are radiator-limited. kW = average heat delivered over the day, after boiler losses — far below the boiler's ~28 kW, so the radiators are the bottleneck, not the boiler.`;
   // timeline
   const tl = H.daily.slice(-500), logs=(H.log||[]);
   const to=baseOpts('kWh'); to.scales.y2={position:'right',grid:{display:false},ticks:{color:css('--muted'),callback:v=>v+'°C'},min:-5,max:65};
@@ -697,6 +728,7 @@ function heatingView(){
   draw('cHtTime',{type:'bar',data:{labels:tl.map(d=>d.day),datasets:[
     {type:'line',label:'Radiator setting',data:tl.map(d=>d.setting),borderColor:css('--white'),borderWidth:2,stepped:true,pointRadius:0,yAxisID:'y2'},
     {type:'line',label:'Outdoor',data:tl.map(d=>d.t),borderColor:'#5eead4',borderWidth:1,pointRadius:0,yAxisID:'y2'},
+    {type:'line',label:'Indoor (Hive)',data:tl.map(d=>d.tin),borderColor:css('--elec'),borderWidth:1.5,pointRadius:0,yAxisID:'y2',spanGaps:false},
     {type:'scatter',label:'Event',data:tl.map(d=>evDay[d.day]?62:null),backgroundColor:css('--red'),pointRadius:5,pointStyle:'triangle',yAxisID:'y2'},
     {label:'Gas',data:tl.map(d=>d.kwh),backgroundColor:tl.map(d=>d.wood?css('--gas-soft'):css('--gas')),barPercentage:1,categoryPercentage:1}]},options:to});
   // log + house
@@ -706,6 +738,9 @@ function heatingView(){
   $('htPress').innerHTML = (H.pressure||[]).map(p=>`${p.from} → ${p.to}: lost ${fmt(p.drop_bar,2)} bar (${fmt(p.bar_per_month,2)} bar/month)`).join('<br>') || '';
   $('htHouse').innerHTML = Object.entries(H.house||{}).map(([k,v])=>`<dt>${esc(k.replace(/_/g,' '))}</dt><dd>${esc(v)}</dd>`).join('');
   const trv=Object.entries(H.radiators||{});
+  const SD={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
+  const sched=Object.entries(H.schedule||{});
+  if(sched.length) $('htHouse').innerHTML += `<dt>Hive schedule</dt><dd>${sched.map(([d,v])=>`${SD[d]}: ${v.map(([m,t])=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')} → ${t}°`).join(', ')}`).join('<br>')}</dd>`;
   $('htTrv').innerHTML = trv.map(([k,v])=>`<div style="display:grid;grid-template-columns:130px 1fr 34px;gap:10px;align-items:center;margin:0 0 6px;font-size:13px"><span>${esc(k)}</span><span style="height:8px;border-radius:4px;background:var(--line);overflow:hidden"><span style="display:block;height:100%;width:${Math.min(100,Number(v)/5*100)}%;background:var(--accent)"></span></span><span class="sub" style="text-align:right">${esc(v)}</span></div>`).join('');
 }
 const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
