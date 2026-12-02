@@ -164,7 +164,8 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="months"><i>04</i>Months</button>
       <button data-view="costs"><i>05</i>Costs</button>
       <button data-view="heating"><i>06</i>Heating</button>
-      <button data-view="data"><i>07</i>Data</button>
+      <button data-view="water"><i>07</i>Water</button>
+      <button data-view="data"><i>08</i>Data</button>
     </nav>
     <div class="side-foot">
       <div class="fresh" id="fresh"></div>
@@ -325,6 +326,24 @@ input[type=checkbox]{accent-color:var(--accent)}
       </div>
     </section>
 
+    <!-- WATER -->
+    <section class="view" data-view="water">
+      <p class="sub" id="wSub" style="margin:0 0 12px"></p>
+      <div class="kpis" id="wKpis"></div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Daily water use</h2><div class="sub">litres · Yorkshire Water smart meter</div></div>
+        <div class="legend"><span><i class="sw" style="background:#38bdf8"></i>Litres per day</span><span><i class="sw" style="background:#a3e635"></i>Steady high-use stretch (irrigation season)</span><span><i class="sw" style="background:var(--red)"></i>Logged event</span><span><i class="sw line"></i>7-day average</span><span><i class="sw" style="border:1px dashed var(--muted);background:transparent"></i>Normal day</span></div>
+        <div class="chart tall"><canvas id="cWDaily" role="img" aria-label="Daily water use"></canvas></div>
+      </div>
+      <div class="row r-1-1">
+        <div class="card"><div class="cardhead"><h2>By month</h2></div>
+          <div class="legend"><span><i class="sw" style="background:#38bdf8"></i>m³</span><span><i class="sw line"></i>£ inc. sewerage (right)</span></div>
+          <div class="chart"><canvas id="cWMonth" role="img" aria-label="Monthly water use and cost"></canvas></div></div>
+        <div class="card"><div class="cardhead"><h2>Steady high use: irrigation or leak?</h2></div><div id="wFlags"></div><div class="label" style="margin:16px 0 8px">Water log</div><div id="wEvents"></div></div>
+      </div>
+      <p class="sub" style="margin:12px 0 0">Costs are the volumetric charges shown in your Yorkshire Water account (water + sewerage); your bill's standing charges come on top. To add new months: export them from "Your usage" and send them to Claude.</p>
+    </section>
+
     <!-- 06 DATA -->
     <section class="view" data-view="data">
       <div class="row r-1-1">
@@ -371,7 +390,7 @@ const S = {
   tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
-const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', data:'Data'};
+const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', data:'Data'};
 
 // ---------- helpers
 function baseOpts(unit, money){
@@ -732,6 +751,42 @@ function costsView(){
       : '<tr><td colspan="6" class="sub" style="text-align:left">No price changes since you moved in, or your tariff changes every half hour.</td></tr>')+'</tbody>';
 }
 
+// ---------- water
+function waterView(){
+  const W=D.water||{};
+  if(!W.available){ $('wSub').textContent = W.error ? `Water data couldn't be read (${W.error}).` : 'No water data yet.'; ['wKpis','wFlags'].forEach(i=>$(i).innerHTML=''); return; }
+  const dl=W.daily, last30=dl.slice(-30), avg=a=>a.reduce((s,x)=>s+x,0)/Math.max(1,a.length);
+  const full=W.monthly.filter(m=>m.days>=28), lm=full[full.length-1];
+  $('wSub').textContent=`${dl.length} days, ${W.first} to ${W.last}.`;
+  const card=(l,v,d='')=>`<div class="card kpi" style="border-top-color:#38bdf8"><div class="label">${l}</div><div class="value">${v}</div><div class="delta">${d}</div></div>`;
+  $('wKpis').innerHTML =
+    card('Last 30 days', fmt(avg(last30.map(r=>r.l)),0)+' L/day', `<span class="sub">normal day ${fmt(W.normal_l,0)} L · UK average ~140 L per person</span>`)+
+    card(lm?`Cost, ${monthLabel(lm.month)}`:'Cost', lm?'£'+fmt(lm.total,2):'–', lm?`<span class="sub">${fmt(lm.l/1000,1)} m³ · water £${fmt(lm.water,2)} + sewerage £${fmt(lm.total-lm.water,2)}</span>`:'')+
+    card('Price per m³', '£'+fmt(W.per_m3,2), '<span class="sub">water + sewerage, excl. standing charges</span>')+
+    card('Above-normal stretches', W.flags.length, W.flags.length?`<span class="sub">≈ ${fmt(W.flags.reduce((s,f)=>s+f.extra_l,0)/1000,1)} m³ · £${fmt(W.flags.reduce((s,f)=>s+f.extra_gbp,0),0)} above a normal day${W.flags.some(f=>f.irrigation)?' · mostly garden irrigation':''}</span>`:'<span class="down">none found</span>');
+  const inFlag=d=>W.flags.some(f=>d>=f.from&&d<=f.to);
+  const ma=dl.map((r,i)=>{const w=dl.slice(Math.max(0,i-6),i+1);return w.length<4?null:avg(w.map(x=>x.l));});
+  const o=baseOpts('L'); o.scales.x.ticks.callback=function(v){const l=this.getLabelForValue(v);return l&&l.endsWith('-01')?new Date(l).toLocaleDateString('en-GB',{month:'short',year:'2-digit'}):''}; o.scales.x.ticks.autoSkip=false;
+  o.plugins.tooltip.callbacks={title:c=>new Date(dl[c[0].dataIndex].day).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}),
+    label:c=>c.dataset.label==='Event'?(W.events||[]).filter(e=>e.date===dl[c.dataIndex].day).map(e=>`${e.event}: ${e.value}`).join('; '):c.dataset.label==='Litres'?`${fmt(c.parsed.y,0)} L · £${fmt(dl[c.dataIndex].total,2)}${dl[c.dataIndex].l===0?' (nobody home?)':''}`:`${c.dataset.label}: ${fmt(c.parsed.y,0)} L`};
+  draw('cWDaily',{type:'bar',data:{labels:dl.map(r=>r.day),datasets:[
+    {type:'line',label:'7-day average',data:ma,borderColor:css('--white'),borderWidth:1.5,pointRadius:0},
+    {type:'line',label:'Normal day',data:dl.map(()=>W.normal_l),borderColor:css('--muted'),borderDash:[4,4],borderWidth:1,pointRadius:0},
+    {type:'scatter',label:'Event',data:dl.map(r=>(W.events||[]).some(e=>e.date===r.day)?Math.max(...dl.map(x=>x.l))*1.03:null),backgroundColor:css('--red'),pointRadius:5,pointStyle:'triangle'},
+    {label:'Litres',data:dl.map(r=>r.l),backgroundColor:dl.map(r=>inFlag(r.day)?'#a3e635':'#38bdf8'),barPercentage:1,categoryPercentage:1}]},options:o});
+  const mo=baseOpts('m³'); mo.scales.y2={position:'right',beginAtZero:true,grid:{display:false},ticks:{color:css('--muted'),callback:v=>'£'+fmt(v)}};
+  mo.plugins.tooltip.callbacks.label=c=>c.dataset.yAxisID==='y2'?`£${fmt(c.parsed.y,2)}`:`${fmt(c.parsed.y,1)} m³`;
+  draw('cWMonth',{type:'bar',data:{labels:W.monthly.map(m=>monthLabel(m.month)+(m.days<28?'*':'')),datasets:[
+    {type:'line',label:'£',data:W.monthly.map(m=>m.total),borderColor:css('--white'),borderDash:[4,3],borderWidth:1.5,pointRadius:2,yAxisID:'y2'},
+    {label:'m³',data:W.monthly.map(m=>m.l/1000),backgroundColor:'#38bdf8',maxBarThickness:30}]},options:mo});
+  $('wFlags').innerHTML = W.flags.length ? `<div style="overflow-x:auto"><table><thead><tr><th>From</th><th>To</th><th>Days</th><th>Lowest day</th><th>Typical day</th><th>Extra</th><th style="text-align:left">Likely</th></tr></thead><tbody>`+
+    W.flags.map(f=>`<tr><td>${f.from}</td><td>${f.to}</td><td>${f.days}</td><td>${fmt(f.min_l,0)} L</td><td>${fmt(f.median_l,0)} L</td><td>${fmt(f.extra_l/1000,1)} m³ · £${fmt(f.extra_gbp,0)}</td><td style="text-align:left">${f.irrigation?'irrigation':'<span class="up">check for a leak</span>'}</td></tr>`).join('')+'</tbody></table></div>'+
+    `<p class="sub" style="margin:10px 0 0">Every day in these stretches stayed well above your normal ${fmt(W.normal_l,0)} L, very evenly: that's a timer, not people. With irrigation logged it's the garden; a stretch with no irrigation running would point to a leak (a cistern that keeps refilling or a dripping float valve). Turn irrigation off for winter: on a 48h timer it's still roughly £${fmt(70*15/1000*W.per_m3,0)}–${fmt(200*15/1000*W.per_m3,0)} a month.</p>`
+    : '<p class="sub">No stretches of steady, unusually high use.</p>';
+  const ev=W.events||[];
+  $('wEvents').innerHTML = ev.length ? `<table><tbody>${[...ev].reverse().map(e=>`<tr><td>${e.date}</td><td style="text-align:left">${esc(e.event)}</td><td style="text-align:left;white-space:normal">${esc(e.value)}<div class="sub">${esc(e.note)}</div></td></tr>`).join('')}</tbody></table>` : '<p class="sub">Log irrigation changes or occupancy in heating_log.csv (event: irrigation / occupancy).</p>';
+}
+
 // ---------- 05 heating
 const SET_COL = {52:'#5eead4', 56:'#c084fc', 60:'#fb7185'};
 const setCol = v => v==null ? '#8b8794' : (SET_COL[v] || '#a3e635');
@@ -879,7 +934,7 @@ function downloadCsv(){
 function render(view){
   if(!D) return;
   try{
-    ({overview, compare, weather, months, costs:costsView, heating:heatingView, data:dataView})[view]();
+    ({overview, compare, weather, months, costs:costsView, heating:heatingView, water:waterView, data:dataView})[view]();
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
