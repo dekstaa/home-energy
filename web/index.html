@@ -140,6 +140,12 @@ input[type=checkbox]{accent-color:var(--accent)}
 .fref{font-family:var(--mono);font-size:11px;color:var(--muted);columns:2;column-gap:14px;margin-top:6px}
 .fref code{color:var(--ink);cursor:pointer}
 .err{color:var(--bad);font-size:12px}
+.tg{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;user-select:none}
+.tg input{position:absolute;opacity:0;width:0;height:0}
+.tgk{width:34px;height:20px;border-radius:999px;background:rgba(255,255,255,.18);position:relative;flex:none;transition:background .15s}
+.tgk::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
+.tg input:checked+.tgk{background:var(--accent)}.tg input:checked+.tgk::after{transform:translateX(14px)}
+.tg input:focus-visible+.tgk{outline:2px solid var(--accent);outline-offset:2px}
 .pk{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:wrap}.pk select{max-width:100%}.pk .pkA{flex:1 1 160px}.pk .pkB{flex:1 1 140px}.pk .pkT{flex:1 1 200px}.pk .pkOp{width:58px}.pkMode{padding:5px 9px;font-family:var(--mono)}
 @media (max-width:900px){.ed{grid-template-columns:minmax(0,1fr)}.srow{grid-template-columns:1fr 1fr 1fr 34px 28px}.srow .pk{grid-column:1/-1}}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp{grid-template-columns:repeat(3,minmax(0,1fr))}.r-2-1,.r-1-1{grid-template-columns:minmax(0,1fr)}}
@@ -189,9 +195,9 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="data"><i>10</i>Data</button>
     </nav>
     <div class="side-foot">
-      <label class="f" style="display:flex;flex-direction:column;gap:5px"><span class="label">Show figures as</span>
-        <select id="normSel" style="font:inherit;font-size:12.5px;padding:7px 10px;background:#1d1926;border:1px solid var(--line);color:var(--ink);border-radius:10px">
-          <option value="off">Actual</option><option value="w">Normal-weather year (gas)</option><option value="wd">Normal weather + daylight</option></select></label>
+      <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Adjust figures</span>
+        <label class="tg"><input type="checkbox" id="normW"><span class="tgk"></span><span>Weather <span class="sub">(gas)</span></span></label>
+        <label class="tg"><input type="checkbox" id="normD"><span class="tgk"></span><span>Daylight <span class="sub">(electricity)</span></span></label></div>
       <div class="fresh" id="fresh"></div>
       <a id="btnUpdate" class="cta" target="_blank" rel="noopener">Update now</a>
       <button id="btnLock" onclick="lockNow()">Lock</button>
@@ -455,7 +461,7 @@ const S = {
   ovFuel: localGet('ovFuel')||'both', ovUnit: localGet('ovUnit')||'kwh', ovRange: localGet('ovRange')||'24',
   cmpFuel: localGet('cmpFuel')||'electricity', cmpWindow: localGet('cmpWindow')||'3',
   wxView: localGet('wxView')||'sig', wxFuel: localGet('wxFuel')||'gas',
-  norm: localGet('norm')||'off', tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
+  normW: localGet('normW')==='1', normD: localGet('normD')==='1', tblFuel: localGet('tblFuel')||'both', cuFuel: localGet('cuFuel')||'gas', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
 const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', costs:'Unit costs', heating:'Heating signature', water:'Water use', mine:'My views', log:'Event log', data:'Data'};
@@ -504,7 +510,7 @@ function wxCell(r, f){
   return deltaHtml(pct(r[f+'_kwh'], w['exp_'+f]));
 }
 function wxFactor(m, f){
-  if(!wxAdj || S.norm!=='off' || !reliable(f)) return 1;
+  if(!wxAdj || S.normW || !reliable(f)) return 1;
   const a=wxM(m), b=wxM(prevYear(m));
   if(!a || !b || a['exp_'+f]==null || !b['exp_'+f]) return 1;
   return a['exp_'+f]/b['exp_'+f];
@@ -534,7 +540,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('.seg[data-set] button'); if(b){ const k=b.closest('.seg').dataset.set; S[k]=b.dataset.v; localSet(k,b.dataset.v); if(k==='norm') applyNorm(); syncSegs(); render(S.view); return; }
   const w=e.target.closest('#cmpSeg button'); if(w){ S.cmpWindow=w.dataset.w; localSet('cmpWindow',S.cmpWindow); syncSegs(); render('compare'); }
 });
-document.addEventListener('change',e=>{ if(e.target.id==='normSel'){ S.norm=e.target.value; localSet('norm',S.norm); applyNorm(); render(S.view); return; } if(e.target.id==='wxAdj'){ wxAdj=e.target.checked; localSet('wxAdj',wxAdj?'1':'0'); render('compare'); } });
+document.addEventListener('change',e=>{ if(e.target.id==='normW'||e.target.id==='normD'){ S[e.target.id]=e.target.checked; localSet(e.target.id,e.target.checked?'1':'0'); applyNorm(); render(S.view); return; } if(e.target.id==='wxAdj'){ wxAdj=e.target.checked; localSet('wxAdj',wxAdj?'1':'0'); render('compare'); } });
 
 // ---------- shared header bits
 function freshness(d){
@@ -584,15 +590,20 @@ function overview(){
     const f=fuels[0];
     ds.push({type:'line',label:'Target',data:rows.map(r=>r[f+'_target']),borderColor:css('--target'),borderDash:[5,4],borderWidth:1.5,pointRadius:0});
   }
+  const raw=Object.fromEntries((D._monthlyRaw||D.monthly).map(r=>[r.month,r]));
+  fuels.filter(f=>(f==='gas'&&S.normW)||(f==='electricity'&&S.normD)).forEach(f=>{
+    const tot=r=>fuels.length>1&&f==='gas'?((raw[r.month]||{})['electricity'+key]||0)+((raw[r.month]||{})[f+key]||0):(raw[r.month]||{})[f+key];
+    ds.push({type:'line',label:`${FUEL[f].name} actual`,data:rows.map(tot),borderColor:css(FUEL[f].col),borderDash:[4,4],borderWidth:2,pointRadius:2,pointBackgroundColor:css(FUEL[f].col),stack:'actual'+f}); });
   fuels.forEach(f=>ds.push({label:FUEL[f].name,data:rows.map(r=>r[f+key]),
     backgroundColor:rows.map(r=>(r[f+'_estimated']||r[f+'_pending'])?css(FUEL[f].soft):css(FUEL[f].col)),maxBarThickness:fuels.length>1?18:30}));
   const o = baseOpts('kWh', money);
   if(fuels.length>1){ o.scales.x.stacked=true; o.scales.y.stacked=true; o.plugins.tooltip.callbacks.footer=c=>'Total: '+(money?gbp(c.reduce((s,x)=>s+x.parsed.y,0)):fmt(c.reduce((s,x)=>s+x.parsed.y,0))+' kWh'); }
   draw('cOverview',{type:'bar',data:{labels:rows.map(r=>monthLabel(r.month)),datasets:ds},options:o});
-  $('ovTitle').textContent = (S.ovFuel==='both'?'Electricity and gas':FUEL[S.ovFuel].name)+(money?' cost':' use')+' by month'+(S.norm!=='off'?' (adjusted)':'');
+  $('ovTitle').textContent = (S.ovFuel==='both'?'Electricity and gas':FUEL[S.ovFuel].name)+(money?' cost':' use')+' by month'+((S.normW||S.normD)?' (adjusted)':'');
   $('ovLegend').innerHTML = fuels.map(f=>`<span><i class="sw" style="background:var(${FUEL[f].col})"></i>${FUEL[f].name}</span>`).join('')+
     `<span><i class="sw" style="background:var(--prev)"></i>Lighter = month still in progress</span>`+
-    (fuels.length===1&&!money?`<span><i class="sw line"></i>Target</span>`:'')+(fuels.length>1?'<span>Stacked</span>':'');
+    (fuels.length===1&&!money?`<span><i class="sw line"></i>Target</span>`:'')+(fuels.length>1?'<span>Stacked</span>':'')+
+    ((S.normW&&fuels.includes('gas'))||(S.normD&&fuels.includes('electricity'))?`<span><i class="sw" style="height:0;border-top:2px dashed var(--muted)"></i>Actual, before adjusting${fuels.length>1?' (top of stack)':''}</span>`:'');
 }
 function findings(){
   const all = D.monthly.filter(complete), bm=byMonth(), items=[];
@@ -632,12 +643,12 @@ function sumLastYear(months, key){
 }
 function compare(){
   const now = windowMonths(S.cmpWindow), was = now.map(prevYear), bm = byMonth();
-  const tw=$('wxToggleWrap'); tw.style.display = W()&&S.norm==='off' ? '' : 'none'; $('wxAdj').checked = wxAdj;
+  const tw=$('wxToggleWrap'); tw.style.display = W()&&!S.normW ? '' : 'none'; $('wxAdj').checked = wxAdj;
   const fuels=['gas','electricity'].filter(reliable); $('wxAdjNote').textContent = fuels.length ? `(${fuels.join(' and ')})` : '(no reliable model yet)';
   if(!now.length){ $('cmpTiles').innerHTML='<div class="sub">No complete months yet.</div>'; }
   else {
     const span = a => a.length===1 ? monthLabel(a[0]) : `${monthLabel(a[0])} – ${monthLabel(a[a.length-1])}`;
-    $('cmpRange').textContent = `${span(now)} vs ${span(was)} · complete months only`+(was.every(m=>bm[m])?'':' · some months last year have no data')+(S.norm!=='off'?' · '+normNote():'');
+    $('cmpRange').textContent = `${span(now)} vs ${span(was)} · complete months only`+(was.every(m=>bm[m])?'':' · some months last year have no data')+((S.normW||S.normD)?' · '+normNote():'');
     const tile = (label, key, money) => {
       const a=sumOver(now,key), b=sumLastYear(now,key), f=key.startsWith('electricity')?'electricity':'gas';
       const v = x => money ? gbp(x) : fmt(x)+' kWh';
@@ -821,15 +832,15 @@ function costsView(){
 
 // ---------- normalisation switch
 function applyNorm(){
-  const ns=$('normSel'); if(ns) ns.value=S.norm||'off';
+  const w=$('normW'), d=$('normD'); if(w) w.checked=!!S.normW; if(d) d.checked=!!S.normD;
   if(!D) return; if(!D._monthlyRaw) D._monthlyRaw=D.monthly;
-  const n=S.norm||'off';
   D.monthly=D._monthlyRaw.map(r=>{ const o={...r};
-    if(n!=='off'&&r.gas_kwh_w!=null){ o.gas_kwh=r.gas_kwh_w; o.gas_cost=r.gas_cost_w; }
-    if(n==='wd'&&r.electricity_kwh_d!=null){ o.electricity_kwh=r.electricity_kwh_d; o.electricity_cost=r.electricity_cost_d; }
+    if(S.normW&&r.gas_kwh_w!=null){ o.gas_kwh=r.gas_kwh_w; o.gas_cost=r.gas_cost_w; }
+    if(S.normD&&r.electricity_kwh_d!=null){ o.electricity_kwh=r.electricity_kwh_d; o.electricity_cost=r.electricity_cost_d; }
     return o; });
-  const N=D.normalise||{}, el=$('acct');
-  if(el){ const base=`Octopus ${D.account}`; el.innerHTML = n==='off'?base:`${base} <b>|</b> <span style="color:var(--accent)">${n==='w'?'gas adjusted to a normal-weather year':'gas adjusted for weather, electricity for daylight'}</span>`; }
+  const el=$('acct');
+  if(el){ const base=`Octopus ${D.account}`, parts=[S.normW?'gas adjusted to a normal-weather year':'',S.normD?'electricity adjusted for daylight':''].filter(Boolean);
+    el.innerHTML = parts.length?`${base} <b>|</b> <span style="color:var(--accent)">${parts.join(' · ')}</span>`:base; }
 }
 function normNote(){ const N=D.normalise||{}; if(!N.available) return '';
   const g=N.gas_fit, e=N.elec_fit;
@@ -865,8 +876,8 @@ const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','De
 function mvBase(v){
   const F=mvFields(), R=(D.series||{}).rows||[];
   let rows=R.map(r=>{const o={day:r[0]};F.forEach((f,i)=>o[f.key]=r[i+1]);
-    if(S.norm!=='off'&&v.norm!==false){ if(o.gas_kwh_wn!=null){o.gas_kwh=o.gas_kwh_wn;o.gas_cost=o.gas_cost_wn;} if(o.heating_kwh_wn!=null) o.heating_kwh=o.heating_kwh_wn; }
-    if(S.norm==='wd'&&v.norm!==false&&o.elec_kwh_dn!=null){o.elec_kwh=o.elec_kwh_dn;o.elec_cost=o.elec_cost_dn;}
+    if(S.normW&&v.norm!==false){ if(o.gas_kwh_wn!=null){o.gas_kwh=o.gas_kwh_wn;o.gas_cost=o.gas_cost_wn;} if(o.heating_kwh_wn!=null) o.heating_kwh=o.heating_kwh_wn; }
+    if(S.normD&&v.norm!==false&&o.elec_kwh_dn!=null){o.elec_kwh=o.elec_kwh_dn;o.elec_cost=o.elec_cost_dn;}
     return o;});
   const last=rows.length?rows[rows.length-1].day:'', back=n=>new Date(new Date(last)-n*864e5).toISOString().slice(0,10);
   const rg=v.range||{preset:'12m'};
@@ -1091,7 +1102,7 @@ function mvEdit(idv){
       <div class="f"><label class="l">Outdoor temp (°C)</label><div class="row2"><input id="edAbove" placeholder="≥ min" value="${v.filter.above??''}"><input id="edBelow" placeholder="< max" value="${v.filter.below??''}"></div></div></div>
     <div class="f" style="flex-direction:row;gap:16px;flex-wrap:wrap">
       <label class="chk"><input type="checkbox" id="edWide"${v.wide?' checked':''}> Full width</label><label class="chk"><input type="checkbox" id="edTall"${v.tall?' checked':''}> Tall</label>
-      <label class="chk"><input type="checkbox" id="edNorm"${v.norm!==false?' checked':''}> Follow the Actual/Weather/Daylight switch</label>
+      <label class="chk"><input type="checkbox" id="edNorm"${v.norm!==false?' checked':''}> Follow the Weather/Daylight switches</label>
       <label class="chk">Events <select id="edEv" style="margin-left:6px">${opt(v.events||'auto',[['auto','related to this chart'],['all','all'],['none','none']])}</select></label>
       <label class="chk" id="edStackW"><input type="checkbox" id="edStack"${v.stacked?' checked':''}> Stack bars</label><label class="chk" id="edFitW"><input type="checkbox" id="edFit"${v.fit!==false?' checked':''}> Best-fit line</label></div>
     <details style="margin-top:6px"><summary class="label" style="cursor:pointer">All field names (for ƒx formulas) · + − × ÷ ( ) ^ min() max() abs() round() sqrt()</summary>
