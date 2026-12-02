@@ -183,10 +183,15 @@ SERIES_FIELDS = [
     ("at_target", "Time at Hive target", "%", "mean"), ("radiator_c", "Boiler radiator setting", "°C", "last"),
     ("water_l", "Water", "L", "sum"), ("water_cost", "Water cost (inc. sewerage)", "£", "sum"),
     ("elec_peak_kwh", "Electricity 16:00-19:00", "kWh", "sum"), ("elec_night_kwh", "Electricity 00:00-07:00", "kWh", "sum"),
+    ("gas_kwh_wn", "Gas, weather-normalised", "kWh", "sum"), ("gas_cost_wn", "Gas cost, weather-normalised", "£", "sum"),
+    ("heating_kwh_wn", "Heating gas, weather-normalised", "kWh", "sum"),
+    ("elec_kwh_dn", "Electricity, daylight-normalised", "kWh", "sum"), ("elec_cost_dn", "Electricity cost, daylight-normalised", "£", "sum"),
+    ("hdd", "Heating degree-days", "°C·day", "sum"), ("hdd_normal", "Normal heating degree-days", "°C·day", "sum"),
+    ("daylight_h", "Daylight", "h", "mean"),
 ]
 
 
-def build_series(con, daily, heat, costs):
+def build_series(con, daily, heat, costs, norm=None):
     """One row per day with everything, for the custom views."""
     rows = defaultdict(dict)
     for key, f in (("elec", "electricity"), ("gas", "gas")):
@@ -214,6 +219,17 @@ def build_series(con, daily, heat, costs):
             row["at_target"] = round(d["at_target"] * 100, 1)
         if hw is not None:
             row["heating_kwh"] = max(0.0, d["kwh"] - hw)
+    for d, o in ((norm or {}).get("days") or {}).items():
+        row = rows[d]
+        for k in ("hdd", "hdd_normal", "daylight_h", "gas_kwh_wn", "elec_kwh_dn"):
+            if o.get(k) is not None:
+                row[k] = o[k]
+        if "gas_cost_adj" in o and "gas_cost" in row:
+            row["gas_cost_wn"] = row["gas_cost"] + o["gas_cost_adj"]
+        if "elec_cost_adj" in o and "elec_cost" in row:
+            row["elec_cost_dn"] = row["elec_cost"] + o["elec_cost_adj"]
+        if "gas_kwh_wn" in o and "heating_kwh" in row and o.get("hdd") is not None:
+            row["heating_kwh_wn"] = max(0.0, row["heating_kwh"] + (o["gas_kwh_wn"] - row.get("gas_kwh", o["gas_kwh_wn"])))
     w = _water()
     for r in w.get("daily", []) if w.get("available") else []:
         rows[r["day"]]["water_l"] = r["l"]
@@ -284,6 +300,20 @@ def build_summary(con, cfg, meta):
         base = monthly[fuel].get(f"{baseline_year}-{m}")
         return round(base["kwh"] * (1 - reduction), 1) if base else None
 
+    import normalise
+    try:
+        moved = next((r["date"] for r in __import__("heating").read_log() if r["event"] == "moved_in"), None)
+    except Exception:
+        moved = None
+    norm = normalise.compute(con, cfg, since=moved)
+    nmon = defaultdict(lambda: defaultdict(float))
+    for d, o in (norm.get("days") or {}).items():
+        m = nmon[d[:7]]
+        for k in ("gas_kwh_wn", "gas_cost_adj", "elec_kwh_dn", "elec_cost_adj"):
+            if k in o:
+                m[k] += o[k]
+                m[k + "_n"] += 1
+
     month_rows = []
     for mk in months:
         row = {"month": mk}
@@ -294,6 +324,13 @@ def build_summary(con, cfg, meta):
             row[f"{f}_estimated"] = False
             row[f"{f}_pending"] = not month_complete(f, mk)
             row[f"{f}_target"] = target(f, mk)
+        nm = nmon.get(mk, {})
+        if nm.get("gas_kwh_wn_n"):
+            row["gas_kwh_w"] = round(nm["gas_kwh_wn"], 1)
+            row["gas_cost_w"] = round(row["gas_cost"] + nm["gas_cost_adj"], 2)
+        if nm.get("elec_kwh_dn_n"):
+            row["electricity_kwh_d"] = round(nm["elec_kwh_dn"], 1)
+            row["electricity_cost_d"] = round(row["electricity_cost"] + nm["elec_cost_adj"], 2)
         month_rows.append(row)
 
     daily = {}
@@ -349,10 +386,11 @@ def build_summary(con, cfg, meta):
     except Exception as e:   # never let the heating analysis break the dashboard
         heat = {"available": False, "error": str(e)}
 
-    series = build_series(con, daily, heat, costs)
+    series = build_series(con, daily, heat, costs, norm)
 
     return {
         "series": series,
+        "normalise": {k: v for k, v in norm.items() if k != "days"},
         "events": _events(),
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "account": meta.get("account", ""),

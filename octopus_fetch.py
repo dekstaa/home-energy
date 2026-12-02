@@ -325,7 +325,8 @@ def fetch_all(cfg, con):
 
 def fetch_weather(con, cfg):
     import weather
-    start = cfg.get("octopus", "history_start", fallback="2023-01-01")
+    start = min(cfg.get("octopus", "history_start", fallback="2023-01-01"),
+                cfg.get("weather", "normal_from", fallback="2006-01-01"))
     end = (date.today() - timedelta(days=1)).isoformat()
     try:
         rows = weather.fetch(cfg, start, end)
