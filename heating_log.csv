@@ -1,6 +1,7 @@
 date,event,value,note,applies_to
 2025-01-01,radiator_temp,52,setting before the first recorded change,heating
 2025-08-13,moved_in,,analysis starts here,
+2025-08-13,hive_target,20,max 20C - house never reached 21 before the insulation (approximate date),heating
 2025-09-15,pressure,->1.6,top up,heating
 2025-10-26,thermostat,living room - outside wall knee level,,heating
 2025-10-26,observation,"out 4-6C, in 18.5C max, target 20, radiator 52, boiler always on",at 8-10C out it reaches 20C max,heating
@@ -9,6 +10,7 @@ date,event,value,note,applies_to
 2026-01-08,thermostat,living room - near outside door hip level,,heating
 2026-01-08,observation,"out 1-3C, target 20, radiator 56",,heating
 2026-02-04,insulation,living room ceiling 250mm,building change: splits the heat-loss fit,heating;gas
+2026-02-04,hive_target,21,back to the 21C schedule after the insulation (approximate date),heating
 2026-02-05,radiator_temp,60,56 -> 60,heating
 2026-02-05,observation,"out 1-3C, target 20, radiator 60",,heating
 2026-05-02,pressure,1.1->1.6,top up,heating

@@ -81,6 +81,20 @@ def read_schedule(cfg):
     return sch if any(sch.values()) else None
 
 
+def target_cap(log, day):
+    """Latest hive_target event on or before `day`: caps the schedule's targets (e.g. 20 = 'max 20')."""
+    cap = None
+    for r in log:
+        if r["date"] > day:
+            break
+        if r["event"] == "hive_target":
+            try:
+                cap = float(r["value"].split()[0])
+            except (ValueError, IndexError):
+                cap = None
+    return cap
+
+
 def target_at(sch, local_dt):
     wd, mins = local_dt.weekday(), local_dt.hour * 60 + local_dt.minute
     cur = [t for start, t in sch.get(wd, []) if start <= mins]
@@ -167,12 +181,17 @@ def analyse(con, cfg):
     if sch:
         from datetime import datetime, timezone
         tally = defaultdict(lambda: [0, 0, 0.0])
+        caps = {}
         try:
             for r in con.execute("SELECT ts, local_day, temp FROM indoor"):
                 loc = datetime.fromtimestamp(r["ts"], timezone.utc).astimezone(energy.LONDON)
                 tgt = target_at(sch, loc)
                 if tgt is None:
                     continue
+                cap = caps.get(r["local_day"])
+                if cap is None:
+                    cap = caps[r["local_day"]] = target_cap(log, r["local_day"]) or 1e9
+                tgt = min(tgt, cap)
                 t = tally[r["local_day"]]
                 t[0] += 1
                 t[1] += 1 if r["temp"] >= tgt - 0.5 else 0
