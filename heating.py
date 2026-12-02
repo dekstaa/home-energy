@@ -45,7 +45,8 @@ def read_log(path=None):
             if not d:
                 continue
             rows.append({"date": d, "event": (r.get("event") or "").strip().lower(),
-                         "value": (r.get("value") or "").strip(), "note": (r.get("note") or "").strip()})
+                         "value": (r.get("value") or "").strip(), "note": (r.get("note") or "").strip(),
+                         "applies_to": [x.strip().lower() for x in (r.get("applies_to") or "").replace(",", ";").split(";") if x.strip()]})
     return sorted(rows, key=lambda r: r["date"])
 
 

@@ -233,6 +233,14 @@ def build_series(con, daily, heat, costs):
             "hh": hh}
 
 
+def _events():
+    try:
+        import heating
+        return heating.read_log()
+    except Exception:
+        return []
+
+
 def _water():
     try:
         import water
@@ -345,6 +353,7 @@ def build_summary(con, cfg, meta):
 
     return {
         "series": series,
+        "events": _events(),
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "account": meta.get("account", ""),
         "tariffs": meta.get("tariffs", {}),

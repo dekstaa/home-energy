@@ -1,18 +1,18 @@
-date,event,value,note
-2025-01-01,radiator_temp,52,setting before the first recorded change
-2025-08-13,moved_in,,analysis starts here
-2025-09-15,pressure,->1.6,top up
-2025-10-26,thermostat,living room - outside wall knee level,
-2025-10-26,observation,"out 4-6C, in 18.5C max, target 20, radiator 52, boiler always on","at 8-10C out it reaches 20C max"
-2025-12-15,pressure,0.9->1.6,top up (0.23 bar/month)
-2025-12-15,radiator_temp,56,52 -> 56 for cold weather
-2026-01-08,thermostat,living room - near outside door hip level,
-2026-01-08,observation,"out 1-3C, target 20, radiator 56",
-2026-02-04,insulation,living room ceiling 250mm,building change: splits the heat-loss fit
-2026-02-05,radiator_temp,60,56 -> 60
-2026-02-05,observation,"out 1-3C, target 20, radiator 60",
-2026-05-02,pressure,1.1->1.6,top up
-2026-06-01,radiator_temp,52,back to 52 - exact date unknown; any summer date gives the same result
-2026-06-27,irrigation,daily 90 min,start date read from the water meter (first day of steady high use)
-2026-10-05,irrigation,every 48h (possibly),date read from the water meter - confirm on the timer
-2026-10-15,occupancy,partner around most days,approximate - "about 1.5-2 months ago"
+date,event,value,note,applies_to
+2025-01-01,radiator_temp,52,setting before the first recorded change,heating
+2025-08-13,moved_in,,analysis starts here,
+2025-09-15,pressure,->1.6,top up,heating
+2025-10-26,thermostat,living room - outside wall knee level,,heating
+2025-10-26,observation,"out 4-6C, in 18.5C max, target 20, radiator 52, boiler always on",at 8-10C out it reaches 20C max,heating
+2025-12-15,pressure,0.9->1.6,top up (0.23 bar/month),heating
+2025-12-15,radiator_temp,56,52 -> 56 for cold weather,heating
+2026-01-08,thermostat,living room - near outside door hip level,,heating
+2026-01-08,observation,"out 1-3C, target 20, radiator 56",,heating
+2026-02-04,insulation,living room ceiling 250mm,building change: splits the heat-loss fit,heating;gas
+2026-02-05,radiator_temp,60,56 -> 60,heating
+2026-02-05,observation,"out 1-3C, target 20, radiator 60",,heating
+2026-05-02,pressure,1.1->1.6,top up,heating
+2026-06-01,radiator_temp,52,back to 52 - exact date unknown; any summer date gives the same result,heating
+2026-06-27,irrigation,daily 90 min,start date read from the water meter (first day of steady high use),water
+2026-10-05,irrigation,every 48h (possibly),date read from the water meter - confirm on the timer,water
+2026-10-15,occupancy,partner around most days,"approximate - ""about 1.5-2 months ago""",
