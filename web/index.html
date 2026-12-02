@@ -1021,6 +1021,7 @@ function mvDefaults(){ return [
   {id:'d3',name:'Gas per degree of indoor-outdoor difference',type:'time',agg:'week',range:{preset:'all'},filter:{season:'heating'},series:[{expr:'heating_kwh / 7 / (indoor_t - outdoor_t)',label:'kWh per °C per day',type:'line'},{expr:'radiator_c',label:'Radiator setting',type:'line',axis:'y2'}]},
   {id:'d5',name:'Gas by month, heating seasons compared',type:'time',agg:'month',overlay:'heating_year',range:{preset:'all'},series:[{expr:'gas_kwh',label:'Gas kWh',type:'line'}]},
   {id:'d6',name:'Average day: gas, this winter vs last',type:'time',agg:'hour',overlay:'heating_year',range:{preset:'all'},filter:{season:'heating'},series:[{expr:'gas_kwh',label:'Gas',type:'line'}]},
+  {id:'d7',name:'Smart plug lights by week',type:'time',agg:'week',range:{preset:'3m'},series:[{expr:'plug_kitchen_kwh',label:'Kitchen auto lights',type:'bar'},{expr:'plug_hanging_lights_kwh',label:'Outside hanging lights',type:'bar'}],stacked:true},
   {id:'d4',name:'Evening peak vs overnight electricity',type:'time',agg:'week',range:{preset:'12m'},series:[{expr:'elec_peak_kwh',label:'16:00-19:00',type:'bar'},{expr:'elec_night_kwh',label:'00:00-07:00',type:'bar'}]},
 ];}
 function mvLoad(){ let local=null; try{ local=JSON.parse(localGet(MV_LS)||'null'); }catch(e){}
@@ -1177,6 +1178,7 @@ const EVT={
   occupancy:['Who is at home changed','e.g. partner most days',false,[]],
   away:['Away from home','e.g. holiday until 12th',false,[]],
   appliance:['Appliance added/removed/repaired','e.g. new A-rated fridge',false,['electricity']],
+  lighting:['Lighting / light schedule change','e.g. outside lights on a sunset timer',false,['electricity']],
   tariff:['Tariff or supplier change','e.g. Octopus Tracker',false,[]],
   moved_in:['Moved in (analysis starts here)','',false,[]],
   observation:['Note / observation','what you noticed',false,[]],
@@ -1195,13 +1197,21 @@ function lgTypeChanged(setDefaults){ const v=$('lgTypeSel').value, info=EVT[v];
 const EV_LS='homeEnergyEvents', EV_COL={electricity:'#ffb347',gas:'#7aa2ff',heating:'#fb7185',water:'#38bdf8','':'#f4f1ea'};
 const evKey=e=>[e.date,e.event,e.value,e.note,(e.applies_to||[]).join(';')].join('|');
 function evRepo(){ return (D.events||[]).map(e=>({...e,applies_to:e.applies_to||[]})); }
-function evAll(){ try{ const l=JSON.parse(localGet(EV_LS)||'null'); if(Array.isArray(l)) return l; }catch(e){} return evRepo(); }
-function evSet(list){ list.sort((a,b)=>a.date.localeCompare(b.date)); localSet(EV_LS, JSON.stringify(list)); }
+// local edits are kept as changes on top of the repo log (adds + deletions), so a newer repo log is never lost
+function evLocal(){ try{ const l=JSON.parse(localGet(EV_LS)||'null'); if(Array.isArray(l)) return {add:l,del:[]}; if(l&&l.add) return {add:l.add||[],del:l.del||[]}; }catch(e){} return null; }
+function evAll(){ const repo=evRepo(), loc=evLocal(); if(!loc) return repo;
+  const del=new Set(loc.del), keys=new Set(repo.map(evKey));
+  const out=repo.filter(e=>!del.has(evKey(e))).concat(loc.add.filter(e=>!keys.has(evKey(e))).map(e=>({...e,applies_to:e.applies_to||[]})));
+  return out.sort((a,b)=>a.date.localeCompare(b.date)); }
+function evSet(list){ const repo=evRepo(), rk=new Set(repo.map(evKey)), lk=new Set(list.map(evKey));
+  const add=list.filter(e=>!rk.has(evKey(e))), del=[...rk].filter(k=>!lk.has(k));
+  localSet(EV_LS, add.length||del.length ? JSON.stringify({v:2,add,del}) : ''); }
 function evDirty(){ const a=evAll().map(evKey).sort().join('\n'), b=evRepo().map(evKey).sort().join('\n'); return a!==b; }
 function evCsv(list){ const q=x=>{x=String(x??''); return /[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;};
   return 'date,event,value,note,applies_to\n'+list.map(e=>[e.date,e.event,e.value,e.note,(e.applies_to||[]).join(';')].map(q).join(',')).join('\n')+'\n'; }
 let lgEditing=null;
 function logView(){
+  if(evLocal()) evSet(evAll());
   const list=evAll(), repoKeys=new Set(evRepo().map(evKey)), f=$('lgFilter').value;
   if(!$('lgDate').value) $('lgDate').value=new Date().toISOString().slice(0,10);
   if(!$('lgTypeSel').options.length||lgEditing==null&&!$('lgTypeSel').value){ $('lgTypeSel').innerHTML=lgTypeOptions($('lgTypeSel').value); lgTypeChanged(false); }
@@ -1231,7 +1241,7 @@ document.addEventListener('click',async ev=>{
   if(t.id==='lgDiscard'){ localSet(EV_LS,''); logView(); return; }
   if(t.id==='lgSave'){ const txt=evCsv(evAll()); let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){}
     if(D.repo) window.open(`https://github.com/${D.repo}/edit/main/heating_log.csv`,'_blank','noopener');
-    $('lgMsg').innerHTML = ok ? 'Log copied. On GitHub: select all (Ctrl+A), paste (Ctrl+V), <b>Commit changes</b>. Then press "Discard unsaved changes" here after the next update.' : 'Couldn\'t copy automatically.'; }
+    $('lgMsg').innerHTML = ok ? 'Log copied. On GitHub: select all (Ctrl+A), paste (Ctrl+V), <b>Commit changes</b>. Once the dashboard updates (a few minutes), the unsaved tags clear by themselves.' : 'Couldn\'t copy automatically.'; }
 });
 document.addEventListener('change',e=>{ if(e.target.id==='lgFilter') logView(); if(e.target.id==='lgTypeSel') lgTypeChanged(true); });
 // markers on charts: vertical dashed line + label at each event
@@ -1347,6 +1357,10 @@ function insightsView(){
       if(rec.length>=7){ const mins=rec.map(a=>Math.min(...a.slice(1))).sort((a,b)=>a-b), w=mins[Math.floor(mins.length/2)]*2000, uP=((D.tariffs||{}).electricity||{}).unit_p||25, yr=w/1000*8760*uP/100;
         actions.push(`Always-on load is about <b>${fmt(w,0)} W</b> (the lowest half-hour on a typical night), costing about <b>£${fmt(yr,0)}/year</b>. ${w>150?'That\'s on the high side: switch things off at the wall one by one overnight and watch the Data tab.':'That\'s reasonable.'}`);
         if(w>200) top.push({w:yr*0.3,t:`Electricity always-on load ≈ ${fmt(w,0)} W (~£${fmt(yr,0)}/yr). Hunting standby devices is a quick win.`}); }
+      const PL=((D.series||{}).plugs||{}).devices||[];
+      if(PL.length){ const uP=((D.tariffs||{}).electricity||{}).unit_p||25, per=rows.filter(r=>r.day>=P.b0&&r.day<=P.b1), tot=per.reduce((s,r)=>s+(r.elec_kwh||0),0);
+        const parts=PL.map(dv=>{ const v=per.map(r=>r[dv.key]).filter(x=>x!=null); const kwh=v.reduce((s,x)=>s+x,0); return {dv,kwh,days:v.filter(x=>x>0).length}; }).filter(p=>p.days&&p.kwh>0.001);
+        if(parts.length) L.push('Smart plugs: '+parts.map(p=>`<b>${esc(p.dv.name)}</b> ${fmt(p.kwh,1)} kWh (${fmt(p.kwh/p.days/24*1000,0)} W average, ≈ £${fmt(p.kwh/p.days*365*uP/100,0)}/yr${tot?`, ${fmt(p.kwh/tot*100,1)}% of electricity`:''}${p.days<per.length?`, ${p.days} days of data`:''})`).join('; ')+'. The rest of your electricity isn\'t on a plug, so it can\'t be split further yet.'); }
       const pk=rows.filter(r=>r.day>=P.b0&&r.day<=P.b1&&r.elec_peak_kwh!=null), pkS=pk.reduce((s,r)=>s+r.elec_peak_kwh,0), allS=pk.reduce((s,r)=>s+(r.elec_kwh||0),0);
       if(allS) L.push(`${fmt(pkS/allS*100,0)}% of electricity was used 16:00–19:00.`); }
     if(f==='gas'){ const H=D.heating||{}; if(H.pressure&&H.pressure.length){ const pl=H.pressure[H.pressure.length-1]; if(pl.bar_per_month>0.05) actions.push(`Boiler loses ${fmt(pl.bar_per_month,2)} bar/month: get the pressure relief valve and expansion vessel checked at the next service.`); }
