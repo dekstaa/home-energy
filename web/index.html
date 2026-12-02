@@ -162,7 +162,8 @@ input[type=checkbox]{accent-color:var(--accent)}
       <button data-view="compare"><i>02</i>Compare</button>
       <button data-view="weather"><i>03</i>Weather</button>
       <button data-view="months"><i>04</i>Months</button>
-      <button data-view="data"><i>05</i>Data</button>
+      <button data-view="heating"><i>05</i>Heating</button>
+      <button data-view="data"><i>06</i>Data</button>
     </nav>
     <div class="side-foot">
       <div class="fresh" id="fresh"></div>
@@ -263,7 +264,36 @@ input[type=checkbox]{accent-color:var(--accent)}
       <p class="sub" id="note" style="margin:10px 0 0"></p>
     </section>
 
-    <!-- 05 DATA -->
+    <!-- 05 HEATING -->
+    <section class="view" data-view="heating">
+      <p class="sub" id="htSub" style="margin:0 0 12px"></p>
+      <div class="kpis" id="htKpis"></div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Daily gas against outdoor temperature</h2><div class="sub">one dot per day · coloured by boiler radiator temperature</div></div>
+        <div class="legend" id="htLegend"></div>
+        <div class="chart tall"><canvas id="cHtSig" role="img" aria-label="Daily gas use against outdoor temperature by radiator setting"></canvas></div>
+        <p class="sub" id="htSigNote" style="margin:10px 0 0"></p>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Radiator temperature settings compared</h2></div>
+        <div class="tablewrap" style="max-height:none"><table id="htTbl"></table></div>
+        <p class="sub" id="htTblNote" style="margin:10px 0 0"></p>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Timeline</h2>
+          <div class="legend" style="margin:0"><span><i class="sw" style="background:var(--gas)"></i>Gas kWh/day</span><span><i class="sw" style="background:#5eead4"></i>Outdoor °C</span><span><i class="sw" style="background:var(--white)"></i>Radiator setting °C</span><span><i class="sw" style="background:var(--red)"></i>Logged event</span></div></div>
+        <div class="chart tall"><canvas id="cHtTime" role="img" aria-label="Daily gas, outdoor temperature and radiator setting over time"></canvas></div>
+      </div>
+      <div class="row r-1-1">
+        <div class="card"><div class="cardhead"><h2>Heating log</h2><a id="htEdit" class="sub" target="_blank" rel="noopener">Edit on GitHub</a></div>
+          <div class="tablewrap" style="max-height:420px"><table id="htLog"></table></div>
+          <p class="sub" id="htPress" style="margin:10px 0 0"></p></div>
+        <div class="card"><div class="cardhead"><h2>House</h2></div><dl class="kv" id="htHouse"></dl>
+          <div class="label" style="margin:16px 0 8px">Radiator valves (TRV 0–5)</div><div id="htTrv"></div></div>
+      </div>
+    </section>
+
+    <!-- 06 DATA -->
     <section class="view" data-view="data">
       <div class="row r-1-1">
         <div class="card"><div class="cardhead"><h2>Data status</h2></div><dl class="kv" id="status"></dl></div>
@@ -309,7 +339,7 @@ const S = {
   tblFuel: localGet('tblFuel')||'both', billFuel: localGet('billFuel')||'electricity',
 };
 let wxAdj = localGet('wxAdj')==='1';
-const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', data:'Data'};
+const TITLES = {overview:'Overview', compare:'Compare', weather:'Weather', months:'Month by month', heating:'Heating signature', data:'Data'};
 
 // ---------- helpers
 function baseOpts(unit, money){
@@ -615,6 +645,71 @@ function months(){
     (reliable('gas')?'"vs weather" compares actual use with what the temperature predicts.':'');
 }
 
+// ---------- 05 heating
+const SET_COL = {52:'#5eead4', 56:'#c084fc', 60:'#fb7185'};
+const setCol = v => v==null ? '#8b8794' : (SET_COL[v] || '#a3e635');
+const setName = v => v==null ? 'not logged' : `${fmt(v,0)}°C`;
+function heatingView(){
+  const H = D.heating || {};
+  if(!H.available){ $('htSub').textContent = H.error ? 'Heating analysis failed: '+H.error : 'Not enough complete days of gas and temperature data yet.'; return; }
+  const gasP = ((D.tariffs||{}).gas||{}).unit_p;
+  const hw = H.hot_water_kwh_day, press = (H.pressure||[]).slice(-1)[0];
+  $('htSub').textContent = `${H.daily.length} complete days of gas. Hot water is the typical gas use on days above 16°C. Heat loss assumes ${Math.round(H.efficiency*100)}% boiler efficiency. Wood-burner days are left out of the fits (${H.wood_days} logged).`;
+  const card = (l,v,d='') => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="delta">${d}</div></div>`;
+  $('htKpis').innerHTML =
+    card('Hot water (combi)', fmt(hw,1)+' kWh/day', gasP? `≈ £${fmt(hw*gasP*30.4/100,0)}/month at ${fmt(gasP,2)}p/kWh`:'' ) +
+    card('Heating starts below', fmt(H.balance_c,1)+'°C', '<span class="sub">outdoor daily average</span>') +
+    card('House heat loss', H.heat_loss_w_per_k? fmt(H.heat_loss_w_per_k,0)+' W/K':'–', H.demand_kw_0c? `<span class="sub">needs ≈ ${fmt(H.demand_kw_0c,1)} kW average at 0°C outside</span>`:'') +
+    card('System pressure loss', press? fmt(press.bar_per_month,2)+' bar/mo' : '–', press? `<span class="${press.bar_per_month>0.05?'up':'down'}">${press.bar_per_month>0.05?'leak or weeping valve likely':'ok'}</span> <span class="sub">${press.from} → ${press.to}</span>`:'<span class="sub">log top-ups as "pressure"</span>');
+  // signature scatter
+  const groups = {}; H.daily.forEach(d=>{ const k=d.setting==null?'n':d.setting; (groups[k]=groups[k]||[]).push(d); });
+  const ds = Object.entries(groups).map(([k,arr])=>{ const v=k==='n'?null:Number(k); return {label:setName(v), data:arr.map(d=>({x:d.t,y:d.kwh,day:d.day,wood:d.wood})),
+      backgroundColor:arr.map(d=>d.wood?'transparent':setCol(v)+'cc'), borderColor:setCol(v), borderWidth:arr.map(d=>d.wood?1.5:0), pointRadius:3.2}; });
+  const line=[]; for(let t=-4;t<=22;t+=0.5) line.push({x:t, y: hw + (H.kwh_per_dd||0)*Math.max(0,H.balance_c-t)});
+  ds.unshift({type:'line',label:'House demand (from mild days)',data:line,borderColor:css('--white'),borderDash:[5,4],borderWidth:1.5,pointRadius:0,parsing:false});
+  (H.settings||[]).filter(x=>x.limited).forEach(x=>{ const y=hw+x.ceiling_kwh;
+    ds.push({type:'line',label:`Ceiling at ${setName(x.setting)}`,data:[{x:-4,y},{x:H.balance_c-x.ceiling_kwh/(H.kwh_per_dd||1),y}],borderColor:setCol(x.setting),borderWidth:2,pointRadius:0,parsing:false}); });
+  const o=baseOpts('kWh/day'); o.interaction={mode:'nearest',intersect:true};
+  o.scales.x={type:'linear',min:-4,max:22,grid:{color:css('--line')},ticks:{color:css('--muted'),callback:v=>v+'°C'},title:{display:true,text:'Outdoor daily mean temperature',color:css('--muted')}};
+  o.scales.y.title={display:true,text:'Gas kWh per day',color:css('--muted')};
+  o.plugins.tooltip.callbacks={label:c=>{const p=c.raw; return p.day? `${p.day}: ${fmt(p.y,0)} kWh at ${fmt(p.x,1)}°C${p.wood?' (wood burner)':''}` : `${c.dataset.label}: ${fmt(p.y,0)} kWh`;}};
+  draw('cHtSig',{type:'scatter',data:{datasets:ds},options:o});
+  $('htLegend').innerHTML = Object.keys(groups).map(k=>{const v=k==='n'?null:Number(k);return `<span><i class="sw" style="background:${setCol(v)}"></i>${setName(v)}</span>`}).join('')+
+    `<span><i class="sw line"></i>House demand</span><span><i class="sw" style="border:1.5px solid var(--muted);background:transparent"></i>Wood burner day</span>`;
+  $('htSigNote').textContent = 'Dots on the dashed line: the radiators kept up. Dots flattening below it on cold days: the boiler was running but the radiators could not put out enough heat at that temperature (solid line = that setting\'s ceiling).';
+  // settings table
+  const rows=(H.settings||[]).filter(x=>x.days);
+  $('htTbl').innerHTML = `<thead><tr><th>Setting</th><th style="text-align:left">Periods</th><th>Days</th><th>Cold days ≤${H.model.cold_day_c}°C</th><th>Busiest days</th><th>Delivered vs needed (cold)</th><th>Theory vs 52°C</th><th>Measured</th></tr></thead><tbody>`+
+    rows.map(x=>`<tr><td style="text-align:left"><i class="sw" style="background:${setCol(x.setting)}"></i>${setName(x.setting)}</td>
+      <td class="sub" style="text-align:left">${x.spans.map(s=>`${monthLabel(s[0].slice(0,7))} – ${monthLabel(s[1].slice(0,7))}`).join('<br>')}</td><td>${x.days}</td>
+      <td>${x.cold_days}${x.cold_mean_t!=null?` <span class="sub">avg ${fmt(x.cold_mean_t,1)}°C</span>`:''}</td>
+      <td>${x.ceiling_kwh!=null?`${fmt(x.ceiling_kwh,0)} · ${fmt(x.ceiling_kw,1)} kW`:'<span class="sub">not enough cold days</span>'}</td>
+      <td>${x.delivered_pct==null?'–':`<span class="${x.limited?'up':'down'}">${fmt(x.delivered_pct,0)}%</span> ${x.limited?'<span class="sub">radiator-limited</span>':'<span class="sub">kept up</span>'}`}</td>
+      <td>${x.expected_factor!=null?'×'+fmt(x.expected_factor,2):'–'}</td><td>${x.measured_factor!=null?'×'+fmt(x.measured_factor,2):'–'}</td></tr>`).join('')+'</tbody>';
+  $('htTblNote').textContent = `"Theory" is how much more heat the radiators give out at that water temperature than at 52°C (output ∝ (mean water temp − ${H.model.room_c}°C)^${H.model.exp}, assuming a ${H.model.flow_return_drop}°C drop around the system). "Measured" compares the busiest-day ceilings once both are radiator-limited. kW = average heat delivered over the day, after boiler losses — far below the boiler's ~28 kW, so the radiators are the bottleneck, not the boiler.`;
+  // timeline
+  const tl = H.daily.slice(-500), logs=(H.log||[]);
+  const to=baseOpts('kWh'); to.scales.y2={position:'right',grid:{display:false},ticks:{color:css('--muted'),callback:v=>v+'°C'},min:-5,max:65};
+  to.scales.x.ticks.callback=function(v){const l=this.getLabelForValue(v);return l&&l.endsWith('-01')?new Date(l).toLocaleDateString('en-GB',{month:'short',year:'2-digit'}):''}; to.scales.x.ticks.autoSkip=false;
+  const evDay = {}; logs.forEach(e=>{ (evDay[e.date]=evDay[e.date]||[]).push(e); });
+  to.plugins.tooltip.callbacks={label:c=> c.dataset.yAxisID==='y2' ? `${c.dataset.label}: ${fmt(c.parsed.y,1)}°C` : `${c.dataset.label}: ${fmt(c.parsed.y,0)} kWh`,
+    afterBody:c=>{const e=evDay[tl[c[0].dataIndex].day];return e? e.map(x=>`${x.event}: ${x.value}${x.note?' ('+x.note+')':''}`):''}};
+  draw('cHtTime',{type:'bar',data:{labels:tl.map(d=>d.day),datasets:[
+    {type:'line',label:'Radiator setting',data:tl.map(d=>d.setting),borderColor:css('--white'),borderWidth:2,stepped:true,pointRadius:0,yAxisID:'y2'},
+    {type:'line',label:'Outdoor',data:tl.map(d=>d.t),borderColor:'#5eead4',borderWidth:1,pointRadius:0,yAxisID:'y2'},
+    {type:'scatter',label:'Event',data:tl.map(d=>evDay[d.day]?62:null),backgroundColor:css('--red'),pointRadius:5,pointStyle:'triangle',yAxisID:'y2'},
+    {label:'Gas',data:tl.map(d=>d.kwh),backgroundColor:tl.map(d=>d.wood?css('--gas-soft'):css('--gas')),barPercentage:1,categoryPercentage:1}]},options:to});
+  // log + house
+  $('htEdit').href = D.repo ? `https://github.com/${D.repo}/edit/main/heating_log.csv` : '#';
+  $('htLog').innerHTML = `<thead><tr><th>Date</th><th style="text-align:left">Event</th><th style="text-align:left">Value</th><th style="text-align:left">Note</th></tr></thead><tbody>`+
+    [...logs].reverse().map(e=>`<tr><td>${e.date}</td><td style="text-align:left">${esc(e.event)}</td><td style="text-align:left;white-space:normal">${esc(e.value)}</td><td class="sub" style="text-align:left;white-space:normal">${esc(e.note)}</td></tr>`).join('')+'</tbody>';
+  $('htPress').innerHTML = (H.pressure||[]).map(p=>`${p.from} → ${p.to}: lost ${fmt(p.drop_bar,2)} bar (${fmt(p.bar_per_month,2)} bar/month)`).join('<br>') || '';
+  $('htHouse').innerHTML = Object.entries(H.house||{}).map(([k,v])=>`<dt>${esc(k.replace(/_/g,' '))}</dt><dd>${esc(v)}</dd>`).join('');
+  const trv=Object.entries(H.radiators||{});
+  $('htTrv').innerHTML = trv.map(([k,v])=>`<div style="display:grid;grid-template-columns:130px 1fr 34px;gap:10px;align-items:center;margin:0 0 6px;font-size:13px"><span>${esc(k)}</span><span style="height:8px;border-radius:4px;background:var(--line);overflow:hidden"><span style="display:block;height:100%;width:${Math.min(100,Number(v)/5*100)}%;background:var(--accent)"></span></span><span class="sub" style="text-align:right">${esc(v)}</span></div>`).join('');
+}
+const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
 // ---------- 05 data
 function dataView(){
   const d=D, f=S.billFuel, T=d.tariffs||{};
@@ -667,7 +762,7 @@ function downloadCsv(){
 function render(view){
   if(!D) return;
   try{
-    ({overview, compare, weather, months, data:dataView})[view]();
+    ({overview, compare, weather, months, heating:heatingView, data:dataView})[view]();
   }catch(err){ console.error(err); }
 }
 // ---------- decrypting the data
