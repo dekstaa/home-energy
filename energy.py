@@ -248,6 +248,24 @@ def build_summary(con, cfg, meta):
         recent[f] = [{"t": f'{r["local_day"]} {r["local_slot"]}', "kwh": round(r["kwh"], 3)} for r in con.execute(
             "SELECT local_day, local_slot, kwh FROM consumption WHERE fuel=? AND local_day>=? ORDER BY interval_start", (f, since))]
 
+    # Unit costs per month: what was actually paid per kWh, split into energy and standing charge
+    costs = {}
+    for f in FUELS:
+        st = defaultdict(lambda: [0, 0.0])
+        for r in con.execute("SELECT day, pence FROM standing WHERE fuel=?", (f,)):
+            st[r["day"][:7]][0] += 1
+            st[r["day"][:7]][1] += r["pence"]
+        rows = []
+        for r in con.execute("SELECT substr(local_day,1,7) m, SUM(kwh) kwh, SUM(pence) pence FROM consumption "
+                             "WHERE fuel=? GROUP BY m ORDER BY m", (f,)):
+            days, sp = st.get(r["m"], [0, 0.0])
+            kwh, ep = r["kwh"], r["pence"]
+            rows.append({"month": r["m"], "kwh": round(kwh, 1), "energy_p": round(ep, 1), "standing_p": round(sp, 1), "days": days,
+                         "unit_p": round(ep / kwh, 3) if kwh else None,
+                         "standing_p_day": round(sp / days, 3) if days else None,
+                         "all_in_p": round((ep + sp) / kwh, 2) if kwh else None})
+        costs[f] = rows
+
     import weather
     wx = weather.analyse(con, cfg, billing, month_rows)
     import heating
@@ -276,4 +294,5 @@ def build_summary(con, cfg, meta):
         "fetch_log": [dict(r) for r in con.execute("SELECT ts, job, ok, detail FROM fetch_log ORDER BY rowid DESC")],
         "weather": wx,
         "heating": heat,
+        "costs": costs,
     }

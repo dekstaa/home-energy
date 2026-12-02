@@ -184,6 +184,26 @@ class Octopus:
         return Timeline(unit), Timeline(standing), info
 
 
+def _compact(spans, since, limit=400):
+    """Rate changes from `since` on, merging repeats. Half-hourly tariffs (Agile) are too many
+    to list and return None; the monthly averages cover those."""
+    out = []
+    for lo, hi, p in spans:
+        if hi <= since:
+            continue
+        lo = max(lo, since)
+        if out and abs(out[-1]["p"] - p) < 1e-9 and out[-1]["_hi"] >= lo:
+            out[-1]["_hi"] = hi
+            continue
+        out.append({"from": lo.isoformat()[:10], "p": round(p, 4), "_hi": hi})
+    if len(out) > limit:
+        return None
+    for o in out:
+        o["to"] = None if o["_hi"].year >= 2100 else o["_hi"].isoformat()[:10]
+        del o["_hi"]
+    return out
+
+
 class Timeline:
     """Fast lookup of the rate in force at a given moment."""
 
@@ -295,7 +315,9 @@ def fetch_all(cfg, con):
         energy.insert_standing(con, fuel, st_rows)
 
         cur = info[-1]["tariff_code"] if info else None
+        first = _dt(rows[0]["start"])
         meta["tariffs"][fuel] = {"code": cur, "unit_p": unit.current(), "standing_p": standing.current(),
+                                 "unit_spans": _compact(unit.spans, first), "standing_spans": _compact(standing.spans, first),
                                  "history": info}
     energy.build_monthly_billing(con)
     return meta
