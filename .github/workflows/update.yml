@@ -36,6 +36,7 @@ jobs:
           OCTOPUS_API_KEY: ${{ secrets.OCTOPUS_API_KEY }}
           OCTOPUS_ACCOUNT: ${{ secrets.OCTOPUS_ACCOUNT }}
           DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+          HIVE_DATA_KEY: ${{ secrets.HIVE_DATA_KEY }}
           HOME_LAT: ${{ secrets.HOME_LAT }}
           HOME_LON: ${{ secrets.HOME_LON }}
         run: python build.py
